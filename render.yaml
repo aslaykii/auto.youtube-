@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: football-youtube-dashboard
+    runtime: python
+    plan: free
+    numInstances: 1
+    autoDeployTrigger: "off"
+    healthCheckPath: /healthz
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m football_bot.oauth_server
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: DASHBOARD_PASSWORD
+        sync: false
+      - key: DASHBOARD_SESSION_SECRET
+        generateValue: true
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false

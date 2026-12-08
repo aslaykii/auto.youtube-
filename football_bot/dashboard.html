@@ -20,6 +20,7 @@
       button { font: inherit; }
       .shell { margin: 0 auto; max-width: 1080px; padding: 2rem 1.25rem 4rem; }
       .topbar { align-items: center; display: flex; gap: .8rem; margin-bottom: 4rem; }
+      .topbar form { margin-left: auto; }
       .mark {
         align-items: center; background: #34d399; border-radius: .8rem;
         color: #10251d; display: flex; font-size: 1.2rem; font-weight: 900;
@@ -91,15 +92,16 @@
       <header class="topbar">
         <div class="mark" aria-hidden="true">F</div>
         <div class="brand">Football Bot</div>
+        __LOGOUT_FORM__
       </header>
 
       <section aria-labelledby="page-title">
         <div class="eyebrow">Your matchday studio</div>
         <h1 id="page-title">Connect once.<br>Scoreboards go live.</h1>
         <p class="intro">
-          Connect your YouTube channel here. GitHub Actions then checks today's
-          fixtures every 15 minutes and uploads an original scoreboard when a
-          match finishes.
+          This owner-only dashboard connects your YouTube channel. GitHub
+          Actions checks today's fixtures every 15 minutes and uploads an
+          original scoreboard when a match finishes.
         </p>
       </section>
 
@@ -124,9 +126,9 @@
             </button>
           </div>
           <p id="oauth-status" class="footnote" aria-live="polite"></p>
+          <div id="transfer-action">__TRANSFER_FORM__</div>
           <p class="footnote">
-            Your refresh token stays in the local, Git-ignored file
-            <code>.local/youtube-token.json</code>. This page never displays it.
+            <span id="token-help">Checking token storage mode…</span>
           </p>
         </article>
 
@@ -156,7 +158,7 @@
             </div>
           </div>
           <div class="notice">
-            <p>This local dashboard cannot read or verify GitHub secrets or variables. Check them in repository settings before enabling uploads.</p>
+            <p>This dashboard cannot read or verify GitHub secrets or variables. Check them in repository settings before enabling uploads.</p>
           </div>
           <div class="actions">
             <a id="settings-link" class="button secondary" href="https://github.com/aslaykii/auto.youtube-/settings/secrets/actions" rel="noreferrer">
@@ -197,7 +199,7 @@
 
       async function refreshStatus() {
         const message = document.querySelector("#status-message");
-        message.textContent = "Checking local setup…";
+        message.textContent = "Checking setup…";
         connectButton.disabled = true;
         try {
           const response = await fetch("/api/status", { cache: "no-store" });
@@ -205,27 +207,39 @@
           const status = await response.json();
           const configured = status.oauth_configured === true;
           const tokenStatus = status.youtube_token_status;
+          const hosted = status.render_hosted === true;
 
           setBadge(
             "#youtube-status",
-            tokenStatus === "saved" ? "Token saved locally" :
+            tokenStatus === "awaiting_transfer" ? "Ready to transfer" :
+              tokenStatus === "saved" ? "Token saved locally" :
               tokenStatus === "needs_attention" ? "Check local token file" : "Not connected",
-            tokenStatus === "saved" ? "ready" : "warning"
+            tokenStatus === "saved" || tokenStatus === "awaiting_transfer"
+              ? "ready" : "warning"
           );
           document.querySelector("#oauth-status").textContent = configured
-            ? "Google OAuth client is configured in this local environment."
-            : "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET locally to connect.";
+            ? hosted
+              ? "Google OAuth is configured for this hosted service."
+              : "Google OAuth client is configured in this local environment."
+            : hosted
+              ? "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Render to connect."
+              : "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET locally to connect.";
+          document.querySelector("#token-help").textContent = hosted
+            ? "After authorization, reveal the refresh token once and copy it to GitHub Actions secret YOUTUBE_REFRESH_TOKEN. It is held in memory temporarily and never stored on Render."
+            : "Your refresh token stays in the local, Git-ignored file .local/youtube-token.json. This page never displays it.";
           connectButton.disabled = !configured;
           setBadge("#api-key-status", "Manual GitHub check", "warning");
           setBadge("#automation-status", "Manual GitHub check", "warning");
           document.querySelector("#settings-link").href =
             status.github_actions.settings_url;
-          message.textContent = "Status is current. GitHub settings remain private to GitHub.";
+          message.textContent = hosted
+            ? "Status is current. The dashboard is owner-protected; GitHub settings remain private to GitHub."
+            : "Status is current. GitHub settings remain private to GitHub.";
         } catch {
           setBadge("#youtube-status", "Status unavailable", "warning");
           document.querySelector("#oauth-status").textContent =
-            "Could not read the local status endpoint. Make sure the dashboard server is running.";
-          message.textContent = "Local status check failed.";
+            "Could not read the dashboard status endpoint. Check the service and try again.";
+          message.textContent = "Status check failed.";
         }
       }
 

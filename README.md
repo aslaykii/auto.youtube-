@@ -4,7 +4,7 @@
 
 This project polls API-Sports and publishes one original, graphics-only scoreboard video for each completed fixture. It does not use match footage, team logos, or copyrighted audio.
 
-## 1. Create a local YouTube connection
+## 1. Run the dashboard locally
 
 1. In Google Cloud, enable YouTube Data API v3 and configure the OAuth consent screen. Add your Google account as a test user if the app is in testing.
 2. Create an OAuth client ID of type **Web application** and add `http://localhost:8765/oauth/callback` as an authorized redirect URI. Do not commit the client secret or a downloaded client file.
@@ -14,7 +14,7 @@ This project polls API-Sports and publishes one original, graphics-only scoreboa
    .\.venv\Scripts\Activate.ps1
    python -m pip install -r requirements.txt
    ```
-4. The dashboard can start before OAuth is configured and will show a disabled connect button. To connect, set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in your local environment, then start the dashboard:
+4. The local dashboard can start before OAuth is configured and will show a disabled connect button. To connect, set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in your local environment, then start the dashboard:
    ```powershell
    $env:GOOGLE_CLIENT_ID = "YOUR_GOOGLE_OAUTH_CLIENT_ID"
    $env:GOOGLE_CLIENT_SECRET = "YOUR_GOOGLE_OAUTH_CLIENT_SECRET"
@@ -26,7 +26,17 @@ This project polls API-Sports and publishes one original, graphics-only scoreboa
 The OAuth flow requests only the `youtube.upload` scope. The publisher validates the refresh token before contacting API-Sports and does not request channel-read access. Keep the local token file private.
 Google refresh tokens for an external OAuth consent screen left in **Testing** may expire after seven days; publish/configure the consent screen appropriately for unattended use, and complete any Google verification it requires.
 
-## 2. Configure GitHub Actions
+## 2. Host the dashboard on Render
+
+The Render service hosts only the password-protected OAuth dashboard; it does not run the football publisher or upload videos. From Render, create a **Blueprint** for this repository and use `render.yaml`. The service is configured as a free web service with automatic deploys disabled. In Render's environment settings, provide `DASHBOARD_PASSWORD` (at least 24 characters), `GOOGLE_CLIENT_ID`, and `GOOGLE_CLIENT_SECRET`. The Blueprint generates `DASHBOARD_SESSION_SECRET`; keep it private and do not replace it with a short value.
+
+After Render creates the service, copy its HTTPS URL and add `<service-url>/oauth/callback` as an authorized redirect URI on the Google OAuth **Web application** client. The app uses Render's `RENDER_EXTERNAL_URL` automatically. If you use a custom domain, set `PUBLIC_BASE_URL` to its HTTPS origin; set `OAUTH_REDIRECT_URI` only when you need an explicit callback URL, and keep its path `/oauth/callback`. Restart/redeploy after changing these values.
+
+The dashboard, status API, OAuth start, and callback require the owner password. Sessions use signed, `HttpOnly`, `Secure`, `SameSite=Lax` cookies over Render TLS. OAuth state is signed, bound to the owner session, and short-lived. The server disables request-line logging and never prints authorization codes, client secrets, or tokens. The refresh token is held in process memory for at most ten minutes, not saved to Render's ephemeral filesystem. After authorization, deliberately choose **Reveal refresh token once**, then copy it directly to the GitHub Actions secret `YOUTUBE_REFRESH_TOKEN`. The server erases its in-memory copy as soon as the one-time response is served. If it expires or the Render process restarts before reveal, reconnect YouTube.
+
+Render's free service may sleep when idle, so the first dashboard request can take time; its filesystem and process memory are ephemeral. Keep the service to one instance during OAuth setup: scaling or restarting before reveal loses the in-memory transfer. A paid always-on service can improve availability, but this design still does not persist OAuth tokens on Render. GitHub secrets and the Actions enablement variable must be configured separately as described below. Do not set `YOUTUBE_AUTOMATION_ENABLED=true` until all four GitHub secrets are present and checked.
+
+## 3. Configure GitHub Actions
 
 In repository **Settings → Secrets and variables → Actions**, add these repository secrets:
 
