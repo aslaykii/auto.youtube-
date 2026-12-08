@@ -1,0 +1,1 @@
+"""Football fixture video publisher."""

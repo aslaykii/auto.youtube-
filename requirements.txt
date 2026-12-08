@@ -1,0 +1,7 @@
+google-api-python-client>=2.100,<3
+google-auth>=2,<3
+google-auth-oauthlib>=1.2,<2
+imageio-ffmpeg>=0.5,<1
+oauthlib>=3,<5
+Pillow>=10,<13
+requests>=2.31,<3

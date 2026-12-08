@@ -1,19 +1,48 @@
-name: Run Football Bot
+name: Publish completed football fixtures
 
-on: workflow_dispatch
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: football-fixture-publisher
+  cancel-in-progress: false
 
 jobs:
-  run-bot:
+  publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
-      - name: Set up Python
-        uses: actions/setup-python@v4
+      - uses: actions/checkout@v4
         with:
-          python-version: "3.10"
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
       - name: Install dependencies
-        run: pip install requests
-      - name: Run test_api.py
+        run: pip install -r requirements.txt
+      - name: Run mocked tests
+        run: python -m unittest discover -s tests
+      - name: Poll, render, and publish completed fixtures
         env:
+          YOUTUBE_AUTOMATION_ENABLED: ${{ vars.YOUTUBE_AUTOMATION_ENABLED }}
           FOOTBALL_API_KEY: ${{ secrets.FOOTBALL_API_KEY }}
-        run: python test_api.py
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: python -m football_bot.publisher
+      - name: Persist uploaded fixture IDs
+        if: always()
+        run: |
+          if git diff --quiet -- state/uploaded-fixtures.json; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/uploaded-fixtures.json
+          git commit -m "Update uploaded fixture state"
+          git push origin HEAD:main

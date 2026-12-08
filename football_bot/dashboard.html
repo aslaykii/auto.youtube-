@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Football Bot · YouTube Connection</title>
+    <style>
+      :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+      body { background: #101827; color: #f3f4f6; margin: 0; min-height: 100vh; }
+      main { box-sizing: border-box; margin: 12vh auto; max-width: 680px; padding: 2rem; }
+      section { background: #182538; border: 1px solid #2d4058; border-radius: 1rem; padding: 2rem; }
+      a.button { background: #34d399; border-radius: .5rem; color: #10251d; display: inline-block; font-weight: 700; padding: .8rem 1rem; text-decoration: none; }
+      p { line-height: 1.65; }
+      code { color: #a7f3d0; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section>
+        <h1>Connect your YouTube channel</h1>
+        <p>Authorize the minimum YouTube upload permission for the football scoreboard bot.</p>
+        <p><a class="button" href="/connect">Connect with Google</a></p>
+        <p>The refresh token is saved only in the local, Git-ignored file
+          <code>.local/youtube-token.json</code>. No token or client secret is
+          displayed in this page.</p>
+        <p>After connecting, copy the token from that local file into the
+          <code>YOUTUBE_REFRESH_TOKEN</code> GitHub Actions secret yourself.
+          Never paste credentials into chat or commit them.</p>
+      </section>
+    </main>
+  </body>
+</html>
