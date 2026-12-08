@@ -8,20 +8,28 @@ This project polls API-Sports and publishes one original, graphics-only scoreboa
 
 1. In Google Cloud, enable YouTube Data API v3 and configure the OAuth consent screen. Add your Google account as a test user if the app is in testing.
 2. Create an OAuth client ID of type **Web application** and add `http://localhost:8765/oauth/callback` as an authorized redirect URI. Do not commit the client secret or a downloaded client file.
-3. Install Python 3.11 or newer, create a virtual environment, then install `requirements.txt`. In PowerShell:
+3. **Quick setup on Windows:** install Git and Python 3.11 or newer, then paste these commands into PowerShell. The script creates `.venv`, installs dependencies, asks for your OAuth Client ID and masked Client Secret, starts the dashboard, and opens it in your browser. The credentials stay in process memory only and are cleared when the dashboard exits.
+   ```powershell
+   git clone https://github.com/aslaykii/auto.youtube-.git "$HOME\football-bot"
+   Set-Location "$HOME\football-bot"
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+   .\start-dashboard.ps1
+   ```
+   Before running it, create the Google Cloud OAuth **Web application** credentials yourself and configure the redirect URI exactly as shown in step 2. Keep the PowerShell window open; press Ctrl+C there to stop the dashboard.
+4. Or install Python 3.11 or newer, create a virtual environment, then install `requirements.txt` manually. In PowerShell:
    ```powershell
    py -3.11 -m venv .venv
    .\.venv\Scripts\Activate.ps1
    python -m pip install -r requirements.txt
    ```
-4. The local dashboard can start before OAuth is configured and will show a disabled connect button. To connect, set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in your local environment, then start the dashboard:
+5. The local dashboard can start before OAuth is configured and will show a disabled connect button. To connect manually, set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in your local environment, then start the dashboard:
    ```powershell
    $env:GOOGLE_CLIENT_ID = "YOUR_GOOGLE_OAUTH_CLIENT_ID"
    $env:GOOGLE_CLIENT_SECRET = "YOUR_GOOGLE_OAUTH_CLIENT_SECRET"
    python -m football_bot.oauth_server
    ```
    Replace the placeholders locally; never send the values in chat. Open `http://localhost:8765` and connect your channel.
-5. The refresh token is saved only in the Git-ignored `.local/youtube-token.json`. Open that file locally and copy its `refresh_token` into the repository secret below; the dashboard never displays it. Do not paste credentials into chat or commit them.
+6. The refresh token is saved only in the Git-ignored `.local/youtube-token.json`. Open that file locally and copy its `refresh_token` into the repository secret below; the dashboard never displays it. Do not paste credentials into chat or commit them.
 
 The OAuth flow requests only the `youtube.upload` scope. The publisher validates the refresh token before contacting API-Sports and does not request channel-read access. Keep the local token file private.
 Google refresh tokens for an external OAuth consent screen left in **Testing** may expire after seven days; publish/configure the consent screen appropriately for unattended use, and complete any Google verification it requires.
