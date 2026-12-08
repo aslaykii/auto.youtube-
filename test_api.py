@@ -18,10 +18,7 @@ def main():
     try:
         response = requests.get(
             API_URL,
-            headers={
-                "x-rapidapi-host": "v3.football.api-sports.io",
-                "x-rapidapi-key": api_key,
-            },
+            headers={"x-apisports-key": api_key},
             params={"date": today},
             timeout=30,
         )
