@@ -64,6 +64,23 @@
       .setup-row { border-top: 1px solid #2d4058; padding-top: 1rem; }
       .setup-label { align-items: center; display: flex; gap: .6rem; justify-content: space-between; }
       code { background: #101827; border-radius: .35rem; color: #a7f3d0; padding: .12rem .35rem; }
+      .wizard { display: grid; gap: 1.2rem; margin: 1.2rem 0 0; padding: 0; }
+      .wizard-step { border-top: 1px solid #2d4058; list-style: none; padding-top: 1rem; }
+      .step-title { align-items: center; display: flex; gap: .7rem; }
+      .step-number {
+        align-items: center; background: #25364b; border-radius: 50%;
+        color: #a7f3d0; display: inline-flex; flex: 0 0 1.8rem;
+        font-size: .85rem; font-weight: 800; height: 1.8rem; justify-content: center;
+      }
+      .step-title h3 { margin: 0; }
+      .step-actions { align-items: center; display: flex; flex-wrap: wrap; gap: .65rem; margin-top: .8rem; }
+      .copy-button { background: #25364b; border: 1px solid #465970; border-radius: .5rem; color: #e6edf6; cursor: pointer; font: inherit; padding: .5rem .7rem; }
+      .credential-form { display: grid; gap: .85rem; margin-top: .9rem; }
+      .credential-form label { color: #d7e0eb; display: grid; font-size: .9rem; font-weight: 700; gap: .4rem; }
+      .credential-form input { background: #101827; border: 1px solid #465970; border-radius: .5rem; color: #f3f4f6; font: inherit; padding: .7rem; width: 100%; }
+      .step-status { font-size: .88rem; min-height: 1.4rem; }
+      .step-status[data-state="error"] { color: #fca5a5; }
+      .step-status[data-state="ready"] { color: #a7f3d0; }
       .notice {
         background: #142338; border-left: 3px solid #34d399; border-radius: .35rem;
         margin-top: 1rem; padding: .9rem 1rem;
@@ -96,40 +113,76 @@
       </header>
 
       <section aria-labelledby="page-title">
-        <div class="eyebrow">Your matchday studio</div>
-        <h1 id="page-title">Connect once.<br>Scoreboards go live.</h1>
+        <div class="eyebrow">YouTube setup assistant</div>
+        <h1 id="page-title">Let’s connect<br>your channel.</h1>
         <p class="intro">
-          This owner-only dashboard connects your YouTube channel. GitHub
-          Actions checks today's fixtures every 15 minutes and uploads an
-          original scoreboard when a match finishes.
+          Follow the steps here. Google still needs you to create an OAuth
+          client and approve access; this page guides you through it.
         </p>
       </section>
 
       <section class="grid" aria-label="Connection and automation setup">
         <article class="card">
           <div class="card-heading">
-            <div class="icon" aria-hidden="true">▶</div>
+            <div class="icon" aria-hidden="true">1</div>
             <div class="heading-copy">
-              <h2>YouTube channel</h2>
-              <p>One-time Google authorization for video uploads.</p>
+              <h2>Connect YouTube</h2>
+              <p>Google setup is a one-time step. Local credentials stay in server memory only.</p>
             </div>
             <span id="youtube-status" class="badge" data-state="warning" aria-live="polite">
-              Checking…
+              Not set up
             </span>
           </div>
-          <div class="actions">
-            <button id="connect-button" class="button" type="button" disabled>
-              Connect YouTube account
-            </button>
-            <button id="refresh-button" class="button secondary" type="button">
-              Refresh status
-            </button>
-          </div>
-          <p id="oauth-status" class="footnote" aria-live="polite"></p>
+          <ol class="wizard">
+            <li class="wizard-step">
+              <div class="step-title"><span class="step-number">1</span><h3>Enable YouTube Data API</h3></div>
+              <p>Open Google Cloud, choose your project, then click <strong>Enable</strong> on the YouTube Data API v3 page.</p>
+              <div class="step-actions">
+                <a class="button secondary" href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener noreferrer">Open API page</a>
+                <button class="copy-button" type="button" data-copy="https://console.cloud.google.com/apis/library/youtube.googleapis.com">Copy API link</button>
+              </div>
+            </li>
+            <li class="wizard-step">
+              <div class="step-title"><span class="step-number">2</span><h3>Set up Google's consent screen</h3></div>
+              <p>Choose an audience, add your own Google account as a test user if asked, and save. Google will show the permission screen when you connect.</p>
+              <div class="step-actions">
+                <a class="button secondary" href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener noreferrer">Open consent setup</a>
+              </div>
+            </li>
+            <li class="wizard-step">
+              <div class="step-title"><span class="step-number">3</span><h3>Create a Web application OAuth client</h3></div>
+              <p>In Google Cloud, open Credentials, choose <strong>Create credentials → OAuth client ID → Web application</strong>. Under Authorized redirect URIs, add this exact address:</p>
+              <div class="step-actions">
+                <code id="redirect-uri">http://localhost:8765/oauth/callback</code>
+                <button id="copy-redirect" class="copy-button" type="button" data-copy="http://localhost:8765/oauth/callback">Copy redirect address</button>
+                <a class="button secondary" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">Open Credentials</a>
+              </div>
+              <p>Google creates a Client ID and Client Secret. Keep them private; do not send them in chat.</p>
+            </li>
+            <li class="wizard-step">
+              <div class="step-title"><span class="step-number">4</span><h3>Enter your Google client details</h3></div>
+              <p id="credential-help">Paste them here. The Client Secret field is masked. They are sent only to this computer and kept in server memory until you stop the dashboard.</p>
+              <p id="hosted-credentials-note" hidden>For the hosted dashboard, enter the Client ID and Client Secret in the service's environment settings. This page never accepts or displays hosted credentials.</p>
+              <form id="oauth-config-form" class="credential-form">
+                <label for="client-id">Google OAuth Client ID
+                  <input id="client-id" name="client_id" type="text" autocomplete="off" spellcheck="false" required>
+                </label>
+                <label for="client-secret">Google OAuth Client Secret
+                  <input id="client-secret" name="oauth_client_secret" type="password" autocomplete="off" required>
+                </label>
+                <div class="step-actions">
+                  <button id="save-credentials" class="button" type="submit">Save on this computer</button>
+                  <button id="connect-button" class="button secondary" type="button" disabled>Connect YouTube account</button>
+                </div>
+              </form>
+              <p id="oauth-status" class="step-status" role="status" aria-live="polite"></p>
+            </li>
+          </ol>
           <div id="transfer-action">__TRANSFER_FORM__</div>
-          <p class="footnote">
-            <span id="token-help">Checking token storage mode…</span>
-          </p>
+          <p id="token-help" class="footnote">Your refresh token will not be saved to a file. You will choose when to reveal it once for GitHub Actions.</p>
+          <div class="actions">
+            <button id="refresh-button" class="button secondary" type="button">Refresh status</button>
+          </div>
         </article>
 
         <article class="card">
@@ -190,12 +243,76 @@
     <script>
       const connectButton = document.querySelector("#connect-button");
       const refreshButton = document.querySelector("#refresh-button");
+      const credentialForm = document.querySelector("#oauth-config-form");
+      const credentialStatus = document.querySelector("#oauth-status");
 
       function setBadge(id, text, state) {
         const badge = document.querySelector(id);
         badge.textContent = text;
         badge.dataset.state = state;
       }
+
+      async function copyText(value, button) {
+        try {
+          await navigator.clipboard.writeText(value);
+          button.textContent = "Copied";
+        } catch {
+          const field = document.createElement("textarea");
+          field.value = value;
+          field.setAttribute("readonly", "");
+          field.style.position = "fixed";
+          field.style.opacity = "0";
+          document.body.appendChild(field);
+          field.select();
+          const copied = document.execCommand("copy");
+          field.remove();
+          button.textContent = copied ? "Copied" : "Select and copy manually";
+        }
+        window.setTimeout(() => {
+          button.textContent = button.dataset.label;
+        }, 1800);
+      }
+
+      document.querySelectorAll("[data-copy]").forEach((button) => {
+        button.dataset.label = button.textContent;
+        button.addEventListener("click", () => {
+          copyText(button.dataset.copy, button);
+        });
+      });
+
+      credentialForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const clientId = document.querySelector("#client-id").value;
+        const clientSecretInput = document.querySelector("#client-secret");
+        const clientSecret = clientSecretInput.value;
+        const saveButton = document.querySelector("#save-credentials");
+        saveButton.disabled = true;
+        credentialStatus.dataset.state = "";
+        credentialStatus.textContent = "Saving securely in server memory…";
+        try {
+          const response = await fetch("/api/oauth-config", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              client_id: clientId,
+              client_secret: clientSecret
+            })
+          });
+          if (!response.ok) throw new Error("Configuration was not accepted.");
+          credentialForm.reset();
+          credentialStatus.dataset.state = "ready";
+          credentialStatus.textContent =
+            "Saved in memory on this computer. It will be forgotten when you stop the dashboard.";
+          await refreshStatus();
+        } catch {
+          credentialStatus.dataset.state = "error";
+          credentialStatus.textContent =
+            "Could not save these details. Check the Client ID and Secret and try again.";
+        } finally {
+          clientSecretInput.value = "";
+          saveButton.disabled = false;
+        }
+      });
 
       async function refreshStatus() {
         const message = document.querySelector("#status-message");
@@ -208,25 +325,35 @@
           const configured = status.oauth_configured === true;
           const tokenStatus = status.youtube_token_status;
           const hosted = status.render_hosted === true;
+          const redirectUri = status.oauth_redirect_uri;
+          const redirectCode = document.querySelector("#redirect-uri");
+          redirectCode.textContent = redirectUri;
+          document.querySelector("#copy-redirect").dataset.copy = redirectUri;
+          credentialForm.hidden = hosted;
+          document.querySelector("#hosted-credentials-note").hidden = !hosted;
+          document.querySelector("#credential-help").textContent = hosted
+            ? "Enter the Google Client ID and Secret in the hosted service's private environment settings. Do not enter hosted credentials on this page."
+            : "Paste them here. The Client Secret field is masked. They are sent only to this computer and kept in server memory until you stop the dashboard.";
 
           setBadge(
             "#youtube-status",
             tokenStatus === "awaiting_transfer" ? "Ready to transfer" :
-              tokenStatus === "saved" ? "Token saved locally" :
-              tokenStatus === "needs_attention" ? "Check local token file" : "Not connected",
-            tokenStatus === "saved" || tokenStatus === "awaiting_transfer"
+              tokenStatus === "transferred" ? "Token revealed" : "Not connected",
+            tokenStatus === "awaiting_transfer" || tokenStatus === "transferred"
               ? "ready" : "warning"
           );
-          document.querySelector("#oauth-status").textContent = configured
-            ? hosted
-              ? "Google OAuth is configured for this hosted service."
-              : "Google OAuth client is configured in this local environment."
-            : hosted
-              ? "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Render to connect."
-              : "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET locally to connect.";
+          credentialStatus.textContent = hosted
+            ? configured
+              ? "Google client details are configured for this hosted service."
+              : "Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the hosted service settings."
+            : configured
+              ? "Google client details are in this process's memory."
+              : "Enter the Google Client ID and Secret below.";
           document.querySelector("#token-help").textContent = hosted
-            ? "After authorization, reveal the refresh token once and copy it to GitHub Actions secret YOUTUBE_REFRESH_TOKEN. It is held in memory temporarily and never stored on Render."
-            : "Your refresh token stays in the local, Git-ignored file .local/youtube-token.json. This page never displays it.";
+            ? "After authorization, choose the one-time reveal and copy the refresh token to GitHub Actions secret YOUTUBE_REFRESH_TOKEN. It is never stored on Render."
+            : tokenStatus === "transferred"
+              ? "The token was revealed once. Add it to the GitHub Actions secret YOUTUBE_REFRESH_TOKEN; this page cannot confirm GitHub saved it."
+              : "After authorization, you can reveal the refresh token once and copy it to the GitHub Actions secret. It will not be saved to a file.";
           connectButton.disabled = !configured;
           setBadge("#api-key-status", "Manual GitHub check", "warning");
           setBadge("#automation-status", "Manual GitHub check", "warning");

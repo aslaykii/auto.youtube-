@@ -5,7 +5,6 @@ import html
 import json
 import os
 import secrets
-import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -22,7 +21,6 @@ import requests
 
 LOCAL_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
-TOKEN_PATH = Path(".local/youtube-token.json")
 UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload"
 GITHUB_ACTIONS_SETTINGS_URL = (
     "https://github.com/aslaykii/auto.youtube-/settings/secrets/actions"
@@ -33,8 +31,13 @@ SESSION_MAX_AGE = 12 * 60 * 60
 STATE_MAX_AGE = 10 * 60
 TRANSFER_MAX_AGE = 10 * 60
 MAX_FORM_BYTES = 8192
+MAX_CONFIG_BYTES = 8192
 _pending_transfers = {}
+_completed_transfers = set()
 _transfer_lock = threading.Lock()
+_oauth_config_lock = threading.Lock()
+_oauth_configuration = None
+_local_signing_secret = secrets.token_bytes(32)
 
 
 @dataclass(frozen=True)
@@ -145,7 +148,7 @@ def _decode_payload(encoded):
 
 
 def _signature(payload, environ=None):
-    secret = _session_signing_secret(environ)
+    secret = _session_signing_secret(environ) or _local_signing_secret
     return hmac.new(secret, payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -236,8 +239,12 @@ def _clear_cookie_header(name, environ=None):
 
 def build_flow(state, environ=None):
     environ = os.environ if environ is None else environ
-    client_id = environ.get("GOOGLE_CLIENT_ID")
-    client_secret = environ.get("GOOGLE_CLIENT_SECRET")
+    with _oauth_config_lock:
+        configured = _oauth_configuration
+    client_id = configured[0] if configured else environ.get("GOOGLE_CLIENT_ID")
+    client_secret = configured[1] if configured else environ.get(
+        "GOOGLE_CLIENT_SECRET"
+    )
     if not client_id or not client_secret:
         raise ValueError("Google OAuth client configuration is missing.")
 
@@ -258,32 +265,26 @@ def build_flow(state, environ=None):
     )
 
 
-def save_refresh_token(refresh_token, path=None):
-    path = TOKEN_PATH if path is None else path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=path.parent,
-            prefix=".youtube-token-",
-            suffix=".tmp",
-            delete=False,
-        ) as temporary:
-            temporary_path = Path(temporary.name)
-            json.dump({"refresh_token": refresh_token}, temporary, indent=2)
-            temporary.write("\n")
-            temporary.flush()
-            os.fsync(temporary.fileno())
-            try:
-                temporary_path.chmod(0o600)
-            except OSError:
-                pass
-        os.replace(temporary_path, path)
-    finally:
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
+def set_oauth_configuration(client_id, client_secret):
+    global _oauth_configuration
+    client_id = client_id.strip()
+    if not client_id or not client_secret.strip():
+        raise ValueError("Both Google OAuth credentials are required.")
+    with _oauth_config_lock:
+        _oauth_configuration = (client_id, client_secret)
+
+
+def has_oauth_configuration(environ=None):
+    environ = os.environ if environ is None else environ
+    with _oauth_config_lock:
+        configured = _oauth_configuration
+    return bool(
+        configured
+        or (
+            environ.get("GOOGLE_CLIENT_ID")
+            and environ.get("GOOGLE_CLIENT_SECRET")
+        )
+    )
 
 
 def _pending_transfer_status(session_id):
@@ -297,6 +298,13 @@ def _pending_transfer_status(session_id):
             del _pending_transfers[session_id]
             return False
         return True
+
+
+def _transfer_status(session_id):
+    if _pending_transfer_status(session_id):
+        return "awaiting_transfer"
+    with _transfer_lock:
+        return "transferred" if session_id in _completed_transfers else "not_connected"
 
 
 def _expire_pending_transfer(session_id, csrf_token):
@@ -321,40 +329,15 @@ def _pending_transfer_csrf(session_id):
         return transfer.csrf_token
 
 
-def get_dashboard_status(environ=None, token_path=None, session_id=None):
+def get_dashboard_status(environ=None, session_id=None):
     environ = os.environ if environ is None else environ
-    token_path = TOKEN_PATH if token_path is None else token_path
-    oauth_configured = bool(
-        environ.get("GOOGLE_CLIENT_ID") and environ.get("GOOGLE_CLIENT_SECRET")
-    )
-
-    if is_render_hosted(environ):
-        token_status = (
-            "awaiting_transfer"
-            if _pending_transfer_status(session_id)
-            else "not_connected"
-        )
-    else:
-        try:
-            token_data = json.loads(token_path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            token_status = "not_connected"
-        except (OSError, json.JSONDecodeError):
-            token_status = "needs_attention"
-        else:
-            token_status = (
-                "saved"
-                if (
-                    isinstance(token_data, dict)
-                    and isinstance(token_data.get("refresh_token"), str)
-                    and token_data.get("refresh_token")
-                )
-                else "needs_attention"
-            )
+    oauth_configured = has_oauth_configuration(environ)
+    token_status = _transfer_status(session_id)
 
     return {
         "oauth_configured": oauth_configured,
         "render_hosted": is_render_hosted(environ),
+        "oauth_redirect_uri": get_oauth_redirect_uri(environ),
         "youtube_token_status": token_status,
         "github_actions": {
             "football_api_key": "manual_check",
@@ -391,17 +374,6 @@ def _login_page(message=""):
     return _page("Owner sign in", "", body)
 
 
-def _transfer_ready_page(csrf_token):
-    body = (
-        "<p>The refresh token is held temporarily in server memory and will "
-        "expire in ten minutes. It is not written to Render storage.</p>"
-        "<p>Continue only when you are ready to copy it into the GitHub Actions "
-        "secret <code>YOUTUBE_REFRESH_TOKEN</code>.</p>"
-        f"{_transfer_reveal_form(csrf_token)}"
-    )
-    return _page("YouTube connected", "", body)
-
-
 def _transfer_reveal_form(csrf_token):
     safe_token = html.escape(csrf_token, quote=True)
     return (
@@ -415,13 +387,23 @@ def _transfer_reveal_form(csrf_token):
 def _token_reveal_page(refresh_token):
     safe_token = html.escape(refresh_token)
     body = (
-        "<p>Copy this token now into the GitHub Actions repository secret "
-        "<code>YOUTUBE_REFRESH_TOKEN</code>. This page is not cached; the "
-        "server has already erased its temporary copy.</p>"
-        f"<textarea rows=\"5\" cols=\"72\" readonly autocomplete=\"off\" "
+        "<p>This is shown only because you clicked reveal. Copy it now into "
+        "the GitHub Actions repository secret "
+        "<code>YOUTUBE_REFRESH_TOKEN</code>. The server has erased its "
+        "temporary copy; this page is not cached.</p>"
+        f"<textarea id=\"refresh-token\" rows=\"5\" cols=\"72\" readonly autocomplete=\"off\" "
         f"autocapitalize=\"off\" spellcheck=\"false\">{safe_token}</textarea>"
+        '<button type="button" id="copy-token">Copy token</button>'
         "<p>Do not share this value or save it in the repository. If it is "
         "lost, reconnect YouTube to request a new token.</p>"
+        "<script>"
+        "document.querySelector('#copy-token').addEventListener('click',"
+        "async()=>{const token=document.querySelector('#refresh-token');"
+        "token.select();try{await navigator.clipboard.writeText(token.value);"
+        "document.querySelector('#copy-token').textContent='Copied';}"
+        "catch{document.execCommand('copy');"
+        "document.querySelector('#copy-token').textContent='Copied';}});"
+        "</script>"
     )
     return _page("One-time refresh token", "", body)
 
@@ -522,6 +504,85 @@ class DashboardHandler(BaseHTTPRequestHandler):
         except ValueError:
             return None
 
+    def _read_json(self):
+        try:
+            content_length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return None
+        if content_length < 0 or content_length > MAX_CONFIG_BYTES:
+            return None
+        content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip()
+        if content_type != "application/json":
+            return None
+        try:
+            payload = json.loads(self.rfile.read(content_length))
+        except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+            return None
+        if not isinstance(payload, dict):
+            return None
+        if set(payload) != {"client_id", "client_secret"}:
+            return None
+        if not all(isinstance(value, str) for value in payload.values()):
+            return None
+        return payload
+
+    def _is_same_origin_request(self):
+        origin = self.headers.get("Origin", "")
+        host = self.headers.get("Host", "")
+        if not origin or not host:
+            return False
+        try:
+            parsed_origin = urlsplit(origin)
+        except ValueError:
+            return False
+        if (
+            parsed_origin.username
+            or parsed_origin.password
+            or parsed_origin.path
+            or parsed_origin.query
+            or parsed_origin.fragment
+        ):
+            return False
+
+        if is_render_hosted():
+            try:
+                expected_origin = urlsplit(get_public_base_url())
+            except ValueError:
+                return False
+            return (
+                parsed_origin.scheme == "https"
+                and parsed_origin.netloc.casefold() == expected_origin.netloc.casefold()
+                and host.casefold() == expected_origin.netloc.casefold()
+            )
+
+        parsed_host = urlsplit(f"//{host}")
+        try:
+            actual_port = self.server.server_address[1]
+            origin_port = parsed_origin.port
+            host_port = parsed_host.port
+        except ValueError:
+            return False
+        return (
+            parsed_origin.scheme == "http"
+            and parsed_origin.netloc.casefold() == host.casefold()
+            and parsed_host.hostname in ("localhost", "127.0.0.1")
+            and parsed_host.path == ""
+            and host_port == actual_port
+            and origin_port == actual_port
+        )
+
+    def _require_same_origin(self):
+        if self._is_same_origin_request():
+            return True
+        self._respond(
+            403,
+            _page(
+                "Request blocked",
+                "This request must come from the local dashboard page.",
+            ),
+        )
+        return False
+
     def _clear_state_cookie(self):
         return (
             "Set-Cookie",
@@ -577,30 +638,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 )
                 return
 
-            if is_render_hosted():
-                csrf_token = secrets.token_urlsafe(32)
-                transfer = PendingTransfer(
-                    refresh_token=refresh_token,
-                    csrf_token=csrf_token,
-                    expires_at=time.time() + TRANSFER_MAX_AGE,
-                )
-                with _transfer_lock:
-                    _pending_transfers[session_id] = transfer
-                expiry_timer = threading.Timer(
-                    TRANSFER_MAX_AGE,
-                    _expire_pending_transfer,
-                    args=(session_id, csrf_token),
-                )
-                expiry_timer.daemon = True
-                expiry_timer.start()
-                body = _transfer_ready_page(csrf_token)
-            else:
-                save_refresh_token(refresh_token)
-                body = _page(
-                    "YouTube connected",
-                    "The refresh token was saved only to the local ignored file "
-                    ".local/youtube-token.json. It is not shown on this page.",
-                )
+            csrf_token = secrets.token_urlsafe(32)
+            transfer = PendingTransfer(
+                refresh_token=refresh_token,
+                csrf_token=csrf_token,
+                expires_at=time.time() + TRANSFER_MAX_AGE,
+            )
+            with _transfer_lock:
+                _pending_transfers[session_id] = transfer
+                _completed_transfers.discard(session_id)
+            expiry_timer = threading.Timer(
+                TRANSFER_MAX_AGE,
+                _expire_pending_transfer,
+                args=(session_id, csrf_token),
+            )
+            expiry_timer.daemon = True
+            expiry_timer.start()
         except (
             GoogleAuthError,
             OAuth2Error,
@@ -615,7 +668,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._respond(400, body, headers=(clear_state,))
             return
 
-        self._respond(200, body, headers=(clear_state,))
+        self._redirect("/", headers=(clear_state,))
 
     def do_GET(self):
         route = urlsplit(self.path)
@@ -719,21 +772,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     '<button class="button secondary" type="submit">Sign out</button>'
                     "</form>"
                 )
-                transfer_csrf = _pending_transfer_csrf(session_id)
-                transfer_form = (
-                    _transfer_reveal_form(transfer_csrf)
-                    if transfer_csrf
-                    else ""
-                )
-                if transfer_form:
-                    transfer_form = (
-                        '<div class="notice"><p>Refresh token transfer is ready. '
-                        "Reveal it once and copy it to GitHub Actions.</p></div>"
-                        f'<div class="actions">{transfer_form}</div>'
-                    )
             else:
                 logout_form = ""
-                transfer_form = ""
+            transfer_csrf = _pending_transfer_csrf(session_id)
+            transfer_form = (
+                _transfer_reveal_form(transfer_csrf)
+                if transfer_csrf
+                else ""
+            )
+            if transfer_form:
+                transfer_form = (
+                    '<div class="notice"><p>Refresh token transfer is ready. '
+                    "Reveal it once and copy it to GitHub Actions.</p></div>"
+                    f'<div class="actions">{transfer_form}</div>'
+                )
             dashboard = dashboard.replace("__LOGOUT_FORM__", logout_form)
             dashboard = dashboard.replace("__TRANSFER_FORM__", transfer_form)
             self._respond(200, dashboard.encode("utf-8"))
@@ -745,6 +797,41 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         route = urlsplit(self.path)
+
+        if not self._require_same_origin():
+            return
+
+        if route.path == "/api/oauth-config":
+            if is_render_hosted():
+                self._respond(
+                    404,
+                    _page("Not found", "Credential setup is available only locally."),
+                )
+                return
+            payload = self._read_json()
+            if payload is None:
+                self._respond(
+                    400,
+                    _page("Setup incomplete", "Enter a valid Google Client ID and Secret."),
+                )
+                return
+            try:
+                set_oauth_configuration(
+                    payload["client_id"],
+                    payload["client_secret"],
+                )
+            except ValueError:
+                self._respond(
+                    400,
+                    _page("Setup incomplete", "Both Google OAuth credentials are required."),
+                )
+                return
+            self._respond(
+                200,
+                b'{"ok":true}',
+                "application/json; charset=utf-8",
+            )
+            return
 
         if route.path == "/login":
             if not dashboard_auth_configured():
@@ -790,12 +877,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             session_id = self._require_session()
             if not session_id:
                 return
-            if not is_render_hosted():
-                self._respond(
-                    404,
-                    _page("Not found", "One-time token transfer is available on Render."),
-                )
-                return
             form = self._read_form()
             supplied_csrf = form.get("csrf", [""])[0] if form else ""
             with _transfer_lock:
@@ -808,6 +889,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     and _constant_time_text_equal(supplied_csrf, transfer.csrf_token)
                 ):
                     del _pending_transfers[session_id]
+                    _completed_transfers.add(session_id)
                     refresh_token = transfer.refresh_token
                 else:
                     refresh_token = None
@@ -835,6 +917,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return
             with _transfer_lock:
                 _pending_transfers.pop(session_id, None)
+                _completed_transfers.discard(session_id)
             self._redirect(
                 "/login",
                 headers=(

@@ -30,7 +30,19 @@ def request_local_dashboard(path, method="GET", headers=None, body=None):
     thread.start()
     try:
         connection = http.client.HTTPConnection(*server.server_address)
-        connection.request(method, path, body=body, headers=headers or {})
+        request_headers = dict(headers or {})
+        if method.upper() == "POST":
+            hosted_url = os.environ.get("RENDER_EXTERNAL_URL")
+            if hosted_url:
+                hosted_origin = hosted_url.rstrip("/")
+                hosted_host = hosted_origin.split("://", 1)[1]
+                request_headers.setdefault("Host", hosted_host)
+                request_headers.setdefault("Origin", hosted_origin)
+            else:
+                local_host = f"127.0.0.1:{server.server_address[1]}"
+                request_headers.setdefault("Host", local_host)
+                request_headers.setdefault("Origin", f"http://{local_host}")
+        connection.request(method, path, body=body, headers=request_headers)
         response = connection.getresponse()
         result = (
             response.status,
@@ -68,6 +80,9 @@ class OAuthServerTests(unittest.TestCase):
         }
         with oauth_server._transfer_lock:
             oauth_server._pending_transfers.clear()
+            oauth_server._completed_transfers.clear()
+        with oauth_server._oauth_config_lock:
+            oauth_server._oauth_configuration = None
 
     def _login(self):
         body = urlencode({"password": self.password})
@@ -263,23 +278,102 @@ class OAuthServerTests(unittest.TestCase):
         self.assertNotIn(b"test-client-secret", body)
 
     def test_local_dashboard_remains_viewable_without_oauth_credentials(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            with (
-                patch.dict(os.environ, {}, clear=True),
-                patch.object(
-                    oauth_server,
-                    "TOKEN_PATH",
-                    Path(temporary) / "youtube-token.json",
-                ),
-            ):
-                dashboard_status, dashboard_body, _ = request_local_dashboard("/")
-                status_code, status_body, _ = request_local_dashboard("/api/status")
+        with patch.dict(os.environ, {}, clear=True):
+            dashboard_status, dashboard_body, _ = request_local_dashboard("/")
+            status_code, status_body, _ = request_local_dashboard("/api/status")
 
         self.assertEqual(dashboard_status, 200)
         self.assertIn(b"Connect YouTube account", dashboard_body)
         self.assertNotIn(b"__LOGOUT_FORM__", dashboard_body)
         self.assertEqual(status_code, 200)
         self.assertFalse(json.loads(status_body)["oauth_configured"])
+
+    def test_local_wizard_shows_google_steps_and_never_starts_with_credentials(self):
+        with patch.dict(os.environ, {}, clear=True):
+            status, body, _ = request_local_dashboard("/")
+
+        rendered = body.decode("utf-8")
+        self.assertEqual(status, 200)
+        self.assertIn("Enable YouTube Data API", rendered)
+        self.assertIn("Create a Web application OAuth client", rendered)
+        self.assertIn("http://localhost:8765/oauth/callback", rendered)
+        self.assertIn(
+            'id="client-secret" name="oauth_client_secret" type="password"',
+            rendered,
+        )
+        self.assertIn("Google still needs you to create an OAuth", rendered)
+        self.assertNotIn("localStorage", rendered)
+        self.assertNotIn("test-client-secret", rendered)
+
+    def test_local_credential_setup_accepts_same_origin_and_keeps_values_private(self):
+        credentials = {
+            "client_id": "test-client-id",
+            "client_secret": "test-client-secret",
+        }
+        output = io.StringIO()
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            contextlib.redirect_stdout(output),
+            contextlib.redirect_stderr(output),
+        ):
+            status, body, _ = request_local_dashboard(
+                "/api/oauth-config",
+                method="POST",
+                headers={"Content-Type": "application/json"},
+                body=json.dumps(credentials),
+            )
+            status_code, status_body, _ = request_local_dashboard("/api/status")
+            with patch("football_bot.oauth_server.Flow.from_client_config") as flow_factory:
+                build_flow("test-state", environ={})
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"ok": True})
+        self.assertTrue(json.loads(status_body)["oauth_configured"])
+        self.assertNotIn("test-client-id", status_body.decode("utf-8"))
+        self.assertNotIn("test-client-secret", status_body.decode("utf-8"))
+        self.assertEqual(
+            flow_factory.call_args.args[0]["web"]["client_secret"],
+            "test-client-secret",
+        )
+        self.assertNotIn("test-client-id", output.getvalue())
+        self.assertNotIn("test-client-secret", output.getvalue())
+
+    def test_local_credential_setup_rejects_cross_origin_posts(self):
+        credentials = {
+            "client_id": "test-client-id",
+            "client_secret": "test-client-secret",
+        }
+        with patch.dict(os.environ, {}, clear=True):
+            status, body, _ = request_local_dashboard(
+                "/api/oauth-config",
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "Origin": "http://attacker.example",
+                },
+                body=json.dumps(credentials),
+            )
+            status_code, status_body, _ = request_local_dashboard("/api/status")
+
+        self.assertEqual(status, 403)
+        self.assertIn(b"Request blocked", body)
+        self.assertFalse(json.loads(status_body)["oauth_configured"])
+
+    def test_local_credential_setup_is_disabled_on_render(self):
+        credentials = {
+            "client_id": "test-client-id",
+            "client_secret": "test-client-secret",
+        }
+        with patch.dict(os.environ, self.render_environment, clear=True):
+            status, body, _ = request_local_dashboard(
+                "/api/oauth-config",
+                method="POST",
+                headers={"Content-Type": "application/json"},
+                body=json.dumps(credentials),
+            )
+
+        self.assertEqual(status, 404)
+        self.assertNotIn(b"test-client-secret", body)
 
     def test_render_oauth_state_callback_and_one_time_token_transfer(self):
         flow = Mock()
@@ -290,106 +384,108 @@ class OAuthServerTests(unittest.TestCase):
         flow.credentials.refresh_token = "test-refresh-token"
         flow.credentials.token = "test-access-token"
         output = io.StringIO()
-        with tempfile.TemporaryDirectory() as temporary:
-            token_path = Path(temporary) / "youtube-token.json"
-            with (
-                patch.dict(os.environ, self.render_environment, clear=True),
-                patch.object(oauth_server, "TOKEN_PATH", token_path),
-                patch.object(oauth_server, "build_flow", return_value=flow),
-                patch.object(oauth_server, "save_refresh_token") as save_token,
-                contextlib.redirect_stdout(output),
-                contextlib.redirect_stderr(output),
-            ):
-                session_cookie = self._login()
-                connect_status, _, connect_headers = request_local_dashboard(
-                    "/connect",
-                    headers={"Cookie": session_cookie},
+        with (
+            patch.dict(os.environ, self.render_environment, clear=True),
+            patch.object(oauth_server, "build_flow", return_value=flow),
+            contextlib.redirect_stdout(output),
+            contextlib.redirect_stderr(output),
+        ):
+            session_cookie = self._login()
+            connect_status, _, connect_headers = request_local_dashboard(
+                "/connect",
+                headers={"Cookie": session_cookie},
+            )
+            state_cookie = cookie_pair(
+                connect_headers,
+                oauth_server.STATE_COOKIE,
+            )
+            callback_cookie = combined_cookie(session_cookie, state_cookie)
+            callback_status, callback_page, callback_headers = (
+                request_local_dashboard(
+                    "/oauth/callback?"
+                    + urlencode(
+                        {
+                            "state": "test-csrf-state",
+                            "code": "test-auth-code",
+                        }
+                    ),
+                    headers={"Cookie": callback_cookie},
                 )
-                state_cookie = cookie_pair(
-                    connect_headers,
-                    oauth_server.STATE_COOKIE,
-                )
-                callback_cookie = combined_cookie(session_cookie, state_cookie)
-                callback_status, callback_page, callback_headers = (
-                    request_local_dashboard(
-                        "/oauth/callback?"
-                        + urlencode(
-                            {
-                                "state": "test-csrf-state",
-                                "code": "test-auth-code",
-                            }
-                        ),
-                        headers={"Cookie": callback_cookie},
-                    )
-                )
+            )
 
-                self.assertEqual(connect_status, 303)
-                self.assertIn("Secure", connect_headers["Set-Cookie"])
-                self.assertIn("SameSite=Lax", connect_headers["Set-Cookie"])
-                self.assertEqual(callback_status, 200)
-                self.assertIn(b"Reveal refresh token once", callback_page)
-                self.assertNotIn(b"test-refresh-token", callback_page)
-                self.assertNotIn(b"test-client-secret", callback_page)
-                self.assertNotIn(b"test-auth-code", callback_page)
-                self.assertNotIn(b"test-access-token", callback_page)
-                self.assertIn("Set-Cookie", callback_headers)
-                save_token.assert_not_called()
-                status_code, status_body, _ = request_local_dashboard(
-                    "/api/status",
-                    headers={"Cookie": session_cookie},
-                )
-                safe_status = json.loads(status_body)
-                self.assertEqual(status_code, 200)
-                self.assertEqual(
-                    safe_status["youtube_token_status"],
-                    "awaiting_transfer",
-                )
-                self.assertNotIn("test-refresh-token", status_body.decode("utf-8"))
-                self.assertNotIn("test-client-secret", status_body.decode("utf-8"))
-                dashboard_status, dashboard_body, _ = request_local_dashboard(
-                    "/",
-                    headers={"Cookie": session_cookie},
-                )
-                self.assertEqual(dashboard_status, 200)
-                self.assertIn(b"Reveal refresh token once", dashboard_body)
-                self.assertNotIn(b"__TRANSFER_FORM__", dashboard_body)
-                flow.fetch_token.assert_called_once()
-                authorization_response = (
-                    flow.fetch_token.call_args.kwargs["authorization_response"]
-                )
-                self.assertIn("code=test-auth-code", authorization_response)
+            self.assertEqual(connect_status, 303)
+            self.assertIn("Secure", connect_headers["Set-Cookie"])
+            self.assertIn("SameSite=Lax", connect_headers["Set-Cookie"])
+            self.assertEqual(callback_status, 303)
+            self.assertEqual(callback_headers["Location"], "/")
+            self.assertEqual(callback_page, b"")
+            self.assertIn("Set-Cookie", callback_headers)
+            status_code, status_body, _ = request_local_dashboard(
+                "/api/status",
+                headers={"Cookie": session_cookie},
+            )
+            safe_status = json.loads(status_body)
+            self.assertEqual(status_code, 200)
+            self.assertEqual(
+                safe_status["youtube_token_status"],
+                "awaiting_transfer",
+            )
+            self.assertNotIn("test-refresh-token", status_body.decode("utf-8"))
+            self.assertNotIn("test-client-secret", status_body.decode("utf-8"))
+            dashboard_status, dashboard_body, _ = request_local_dashboard(
+                "/",
+                headers={"Cookie": session_cookie},
+            )
+            self.assertEqual(dashboard_status, 200)
+            self.assertIn(b"Reveal refresh token once", dashboard_body)
+            self.assertNotIn(b"__TRANSFER_FORM__", dashboard_body)
+            flow.fetch_token.assert_called_once()
+            authorization_response = (
+                flow.fetch_token.call_args.kwargs["authorization_response"]
+            )
+            self.assertIn("code=test-auth-code", authorization_response)
 
-                csrf_match = re.search(
-                    rb'name="csrf" value="([^"]+)"',
-                    callback_page,
-                )
-                self.assertIsNotNone(csrf_match)
-                reveal_status, reveal_page, _ = request_local_dashboard(
-                    "/token/reveal",
-                    method="POST",
-                    headers={
-                        "Cookie": session_cookie,
-                        "Content-Type": "application/x-www-form-urlencoded",
-                    },
-                    body=urlencode({"csrf": csrf_match.group(1).decode("ascii")}),
-                )
+            csrf_match = re.search(
+                rb'<form method="post" action="/token/reveal">.*?'
+                rb'name="csrf" value="([^"]+)"',
+                dashboard_body,
+                re.DOTALL,
+            )
+            self.assertIsNotNone(csrf_match)
+            reveal_status, reveal_page, _ = request_local_dashboard(
+                "/token/reveal",
+                method="POST",
+                headers={
+                    "Cookie": session_cookie,
+                    "Content-Type": "application/x-www-form-urlencoded",
+                },
+                body=urlencode({"csrf": csrf_match.group(1).decode("ascii")}),
+            )
 
-                self.assertEqual(reveal_status, 200)
-                self.assertIn(b"test-refresh-token", reveal_page)
-                self.assertNotIn(b"test-client-secret", reveal_page)
-                self.assertNotIn(b"test-auth-code", reveal_page)
-                self.assertFalse(token_path.exists())
+            self.assertEqual(reveal_status, 200)
+            self.assertIn(b"test-refresh-token", reveal_page)
+            self.assertNotIn(b"test-client-secret", reveal_page)
+            self.assertNotIn(b"test-auth-code", reveal_page)
+            transferred_status, transferred_body, _ = request_local_dashboard(
+                "/api/status",
+                headers={"Cookie": session_cookie},
+            )
+            self.assertEqual(transferred_status, 200)
+            self.assertEqual(
+                json.loads(transferred_body)["youtube_token_status"],
+                "transferred",
+            )
 
-                second_reveal_status, _, _ = request_local_dashboard(
-                    "/token/reveal",
-                    method="POST",
-                    headers={
-                        "Cookie": session_cookie,
-                        "Content-Type": "application/x-www-form-urlencoded",
-                    },
-                    body=urlencode({"csrf": csrf_match.group(1).decode("ascii")}),
-                )
-                self.assertEqual(second_reveal_status, 410)
+            second_reveal_status, _, _ = request_local_dashboard(
+                "/token/reveal",
+                method="POST",
+                headers={
+                    "Cookie": session_cookie,
+                    "Content-Type": "application/x-www-form-urlencoded",
+                },
+                body=urlencode({"csrf": csrf_match.group(1).decode("ascii")}),
+            )
+            self.assertEqual(second_reveal_status, 410)
 
         captured_output = output.getvalue()
         self.assertNotIn("test-client-secret", captured_output)
@@ -416,7 +512,7 @@ class OAuthServerTests(unittest.TestCase):
         self.assertIn(b"state check failed", body)
         flow.fetch_token.assert_not_called()
 
-    def test_local_oauth_still_saves_token_to_ignored_file(self):
+    def test_local_oauth_stores_token_only_for_one_time_reveal(self):
         flow = Mock()
         flow.authorization_url.return_value = (
             "https://accounts.google.test/oauth",
@@ -424,8 +520,8 @@ class OAuthServerTests(unittest.TestCase):
         )
         flow.credentials.refresh_token = "test-refresh-token"
         with tempfile.TemporaryDirectory() as temporary:
-            token_path = Path(temporary) / "youtube-token.json"
             with (
+                contextlib.chdir(temporary),
                 patch.dict(
                     os.environ,
                     {
@@ -434,7 +530,6 @@ class OAuthServerTests(unittest.TestCase):
                     },
                     clear=True,
                 ),
-                patch.object(oauth_server, "TOKEN_PATH", token_path),
                 patch.object(oauth_server, "build_flow", return_value=flow),
             ):
                 connect_status, _, connect_headers = request_local_dashboard("/connect")
@@ -446,15 +541,29 @@ class OAuthServerTests(unittest.TestCase):
                     "/oauth/callback?state=local-state&code=test-auth-code",
                     headers={"Cookie": state_cookie},
                 )
-                saved_token = json.loads(token_path.read_text(encoding="utf-8"))
                 dashboard_status, dashboard, _ = request_local_dashboard("/")
+                csrf_match = re.search(
+                    rb'<form method="post" action="/token/reveal">.*?'
+                    rb'name="csrf" value="([^"]+)"',
+                    dashboard,
+                    re.DOTALL,
+                )
+                reveal_status, reveal_page, _ = request_local_dashboard(
+                    "/token/reveal",
+                    method="POST",
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                    body=urlencode({"csrf": csrf_match.group(1).decode("ascii")}),
+                )
+                stored_files = list(Path(temporary).rglob("*"))
 
         self.assertEqual(connect_status, 303)
-        self.assertEqual(status, 200)
-        self.assertNotIn(b"test-refresh-token", body)
+        self.assertEqual(status, 303)
+        self.assertEqual(body, b"")
         self.assertEqual(dashboard_status, 200)
-        self.assertNotIn(b"Sign out", dashboard)
-        self.assertEqual(saved_token, {"refresh_token": "test-refresh-token"})
+        self.assertIn(b"Reveal refresh token once", dashboard)
+        self.assertEqual(reveal_status, 200)
+        self.assertIn(b"test-refresh-token", reveal_page)
+        self.assertEqual(stored_files, [])
 
 
 if __name__ == "__main__":
