@@ -225,6 +225,29 @@ class OAuthServerTests(unittest.TestCase):
         server.serve_forever.assert_called_once_with()
         server.server_close.assert_called_once_with()
 
+    def test_local_server_can_open_dashboard_in_browser(self):
+        server = Mock()
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(
+                oauth_server,
+                "ThreadingHTTPServer",
+                return_value=server,
+            ),
+            patch("football_bot.oauth_server.threading.Timer") as timer,
+            patch("football_bot.oauth_server.webbrowser.open") as open_browser,
+        ):
+            oauth_server.main(open_browser=True)
+
+        timer.assert_called_once_with(
+            1,
+            open_browser,
+            args=("http://localhost:8765",),
+        )
+        timer.return_value.start.assert_called_once_with()
+        server.serve_forever.assert_called_once_with()
+        server.server_close.assert_called_once_with()
+
     def test_expired_transfer_is_removed_from_process_memory(self):
         transfer = oauth_server.PendingTransfer(
             refresh_token="test-refresh-token",

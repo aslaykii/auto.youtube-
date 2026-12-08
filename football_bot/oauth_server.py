@@ -7,6 +7,7 @@ import os
 import secrets
 import threading
 import time
+import webbrowser
 from dataclasses import dataclass
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -930,7 +931,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self._respond(404, _page("Not found", "This dashboard route does not exist."))
 
 
-def main():
+def main(open_browser=False):
     if is_render_hosted() and not dashboard_auth_configured():
         raise RuntimeError(
             "Configure DASHBOARD_PASSWORD and DASHBOARD_SESSION_SECRET before "
@@ -941,6 +942,14 @@ def main():
     get_oauth_redirect_uri()
     server = ThreadingHTTPServer(address, DashboardHandler)
     print(f"YouTube connection dashboard listening at {public_base_url}")
+    if open_browser:
+        browser_timer = threading.Timer(
+            1,
+            webbrowser.open,
+            args=(public_base_url,),
+        )
+        browser_timer.daemon = True
+        browser_timer.start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

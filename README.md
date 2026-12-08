@@ -6,6 +6,14 @@ This project polls API-Sports and publishes one original, graphics-only scoreboa
 
 ## 1. Run the dashboard locally
 
+### Portable Windows app
+
+Download `FootballBotDashboard.exe` from the [latest GitHub Release](https://github.com/aslaykii/auto.youtube-/releases/latest), then double-click it. A console window runs the local server and opens the setup page in your browser. Keep the console window open while connecting your channel; close it to stop the server. The app binds only to this computer and contains no API keys, Google credentials, refresh tokens, or GitHub credentials. It does not configure GitHub or upload videos. The executable is not code-signed, so Windows may show an unknown-publisher warning.
+
+To build the same executable from source on Windows with Python 3.11, run `.\build-windows-exe.ps1`. The script uses an isolated `.build-venv` and writes the executable to `dist\FootballBotDashboard.exe`; close any running copy first.
+
+### Start from source
+
 1. **Start the app:** install Git and Python 3.11 or newer. After cloning the repository, double-click `start-dashboard.bat`. Or clone and start it from PowerShell:
    ```powershell
    git clone https://github.com/aslaykii/auto.youtube-.git "$HOME\football-bot"
@@ -55,10 +63,12 @@ In repository **Settings → Secrets and variables → Actions**, add these repo
 
 Add the Actions **variable** `YOUTUBE_AUTOMATION_ENABLED` with value `true` only after all four secrets are set and verified. Until then, the publisher fails before making API calls. The workflow never prints secret values.
 
+The dashboard's **Prepare enablement** button stays disabled until you check the review box confirming all four secrets are set and that you approve automatic public uploads. It copies `true` and opens GitHub's Actions variables settings; you must paste it into `YOUTUBE_AUTOMATION_ENABLED` and save there. **Prepare pause** copies `false` and opens the same settings page; save the value there to stop publishing. These buttons do not authenticate to GitHub, change the setting, trigger a workflow, or upload a video. With the variable set to `false` or unset, the publisher exits before making API calls. Once enabled, scheduled runs may publish public videos automatically without another per-video confirmation.
+
 The workflow runs every 15 minutes and can also be started manually from the Actions tab. Fixture polling may therefore lag a final status by up to about 15 minutes, plus queue time. It makes up to 96 API-Sports date queries per day. Check your API-Sports plan for its request allowance.
 
 Runs are serialized. After each successful public upload, the fixture ID is saved to `state/uploaded-fixtures.json`; a final workflow step commits that state to `main`, including when a later fixture fails. This prevents normal subsequent runs from uploading the same fixture again. If YouTube accepts an upload but does not confirm public visibility, the fixture and video ID are instead recorded for manual review and automatic retries stop, avoiding repeated private uploads. Resolve the visibility issue in Google/YouTube, review the video in YouTube Studio, then remove its entry from `manual_review_fixture_ids` to retry. If an upload succeeds but state persistence fails, manually check the channel before retrying.
 
-Videos are explicitly requested as **public**, and an upload is recorded as complete only when YouTube confirms public visibility. Visibility is never silently changed. YouTube quota, channel eligibility, or Google's API-project audit restrictions may prevent public uploads. In particular, videos uploaded through an unaudited YouTube API project may be restricted to private visibility until the project passes Google's audit. Review current YouTube Data API quota and publishing requirements before enabling the workflow. Each upload consumes YouTube quota; a busy day may exceed a project's allowance.
+Videos are explicitly requested as **public**, and an upload is recorded as complete only when YouTube confirms public visibility. Visibility is never silently changed. YouTube quota, channel eligibility, or Google's API-project verification and audit restrictions may prevent public uploads. In particular, videos uploaded through an unaudited YouTube API project may be restricted to private visibility until the project passes Google's audit; restricted uploads are not silently retried as public. Review current YouTube Data API quota, OAuth consent-screen verification, and publishing requirements before enabling the workflow. Each upload consumes YouTube quota; a busy day may exceed a project's allowance.
 
 To try the renderer locally without making an upload, use the unit tests: `python -m unittest discover -s tests`.

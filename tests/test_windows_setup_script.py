@@ -6,6 +6,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = (ROOT / "start-dashboard.ps1").read_text(encoding="utf-8")
 LAUNCHER = (ROOT / "start-dashboard.bat").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
+BUILD_SCRIPT = (ROOT / "build-windows-exe.ps1").read_text(encoding="utf-8")
+BUILD_REQUIREMENTS = (ROOT / "requirements-build.txt").read_text(encoding="utf-8")
 
 
 class WindowsSetupScriptTests(unittest.TestCase):
@@ -31,6 +33,26 @@ class WindowsSetupScriptTests(unittest.TestCase):
         )
         self.assertIn("start-dashboard.bat", README)
         self.assertIn("git clone https://github.com/aslaykii/auto.youtube-.git", README)
+
+    def test_portable_executable_build_is_one_file_and_includes_dashboard_html(self):
+        self.assertIn("--onefile", BUILD_SCRIPT)
+        self.assertIn("--add-data", BUILD_SCRIPT)
+        self.assertIn("football_bot\\dashboard.html;football_bot", BUILD_SCRIPT)
+        self.assertIn("Close the running FootballBotDashboard.exe", BUILD_SCRIPT)
+        self.assertIn("pyinstaller", BUILD_REQUIREMENTS.lower())
+        self.assertIn("FootballBotDashboard.exe", README)
+
+    def test_dashboard_automation_controls_require_review_and_preserve_manual_save(self):
+        dashboard = (ROOT / "football_bot" / "dashboard.html").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('id="automation-review-confirmation"', dashboard)
+        self.assertIn('id="enable-automation" class="button" type="button" disabled', dashboard)
+        self.assertIn('id="pause-automation"', dashboard)
+        self.assertIn("This page does not change the setting or start an upload.", dashboard)
+        self.assertIn("settings/variables/actions", dashboard)
+        self.assertIn('          "true",\n', dashboard)
+        self.assertIn('          "false",\n', dashboard)
 
 
 if __name__ == "__main__":

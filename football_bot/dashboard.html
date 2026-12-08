@@ -78,6 +78,8 @@
       .credential-form { display: grid; gap: .85rem; margin-top: .9rem; }
       .credential-form label { color: #d7e0eb; display: grid; font-size: .9rem; font-weight: 700; gap: .4rem; }
       .credential-form input { background: #101827; border: 1px solid #465970; border-radius: .5rem; color: #f3f4f6; font: inherit; padding: .7rem; width: 100%; }
+      .review-check { align-items: flex-start; color: #d7e0eb; display: flex; font-size: .9rem; gap: .6rem; line-height: 1.5; margin-top: .75rem; }
+      .review-check input { accent-color: #34d399; flex: 0 0 auto; margin-top: .25rem; }
       .step-status { font-size: .88rem; min-height: 1.4rem; }
       .step-status[data-state="error"] { color: #fca5a5; }
       .step-status[data-state="ready"] { color: #a7f3d0; }
@@ -207,15 +209,34 @@
                 <h3>Automation gate</h3>
                 <span id="automation-status" class="badge" data-state="warning">Not verified</span>
               </div>
-              <p>Set the Actions variable <code>YOUTUBE_AUTOMATION_ENABLED</code> to <code>true</code> only after all four secrets are set and checked.</p>
+              <p>Leave publishing off until all four secrets are saved and you approve automatic public uploads. This page cannot change GitHub settings on your behalf.</p>
             </div>
           </div>
           <div class="notice">
-            <p>This dashboard cannot read or verify GitHub secrets or variables. Check them in repository settings before enabling uploads.</p>
+            <p>GitHub does not let this local dashboard inspect or change repository secrets. Review your settings yourself. Enabling the variable allows scheduled runs to publish final matches publicly without another prompt.</p>
+          </div>
+          <div class="setup-list">
+            <div class="setup-row">
+              <h3>Review before enabling</h3>
+              <label class="review-check">
+                <input id="automation-review-confirmation" type="checkbox">
+                I saved and checked all four secrets, and I approve automatic public uploads for completed matches.
+              </label>
+              <div class="step-actions">
+                <button id="enable-automation" class="button" type="button" disabled>Prepare enablement</button>
+                <button id="pause-automation" class="button secondary" type="button">Prepare pause</button>
+              </div>
+              <p id="automation-action-status" class="step-status" role="status" aria-live="polite">
+                Publishing is controlled by the GitHub Actions variable, not this page. No upload is started here.
+              </p>
+            </div>
           </div>
           <div class="actions">
             <a id="settings-link" class="button secondary" href="https://github.com/aslaykii/auto.youtube-/settings/secrets/actions" rel="noreferrer">
-              Open Actions settings
+              Review Actions secrets
+            </a>
+            <a id="variables-link" class="button secondary" href="https://github.com/aslaykii/auto.youtube-/settings/variables/actions" rel="noreferrer">
+              Manage enablement variable
             </a>
           </div>
         </article>
@@ -245,6 +266,10 @@
       const refreshButton = document.querySelector("#refresh-button");
       const credentialForm = document.querySelector("#oauth-config-form");
       const credentialStatus = document.querySelector("#oauth-status");
+      const automationReview = document.querySelector("#automation-review-confirmation");
+      const enableAutomation = document.querySelector("#enable-automation");
+      const pauseAutomation = document.querySelector("#pause-automation");
+      const automationActionStatus = document.querySelector("#automation-action-status");
 
       function setBadge(id, text, state) {
         const badge = document.querySelector(id);
@@ -253,6 +278,7 @@
       }
 
       async function copyText(value, button) {
+        const label = button.dataset.label || button.textContent;
         try {
           await navigator.clipboard.writeText(value);
           button.textContent = "Copied";
@@ -269,7 +295,7 @@
           button.textContent = copied ? "Copied" : "Select and copy manually";
         }
         window.setTimeout(() => {
-          button.textContent = button.dataset.label;
+          button.textContent = label;
         }, 1800);
       }
 
@@ -278,6 +304,38 @@
         button.addEventListener("click", () => {
           copyText(button.dataset.copy, button);
         });
+      });
+
+      automationReview.addEventListener("change", () => {
+        enableAutomation.disabled = !automationReview.checked;
+      });
+
+      function prepareAutomationChange(value, button, description) {
+        copyText(value, button);
+        window.open(
+          "https://github.com/aslaykii/auto.youtube-/settings/variables/actions",
+          "_blank",
+          "noopener,noreferrer"
+        );
+        automationActionStatus.textContent =
+          `GitHub settings opened. Set YOUTUBE_AUTOMATION_ENABLED to ${value} and save. ${description} This page does not change the setting or start an upload.`;
+      }
+
+      enableAutomation.addEventListener("click", () => {
+        if (!automationReview.checked) return;
+        prepareAutomationChange(
+          "true",
+          enableAutomation,
+          "Scheduled runs may publish public videos automatically."
+        );
+      });
+
+      pauseAutomation.addEventListener("click", () => {
+        prepareAutomationChange(
+          "false",
+          pauseAutomation,
+          "Publishing stays disabled while scheduled checks exit before API calls."
+        );
       });
 
       credentialForm.addEventListener("submit", async (event) => {
