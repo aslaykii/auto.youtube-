@@ -19,6 +19,9 @@ PORT = 8765
 CALLBACK_URL = f"http://localhost:{PORT}/oauth/callback"
 TOKEN_PATH = Path(".local/youtube-token.json")
 UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload"
+GITHUB_ACTIONS_SETTINGS_URL = (
+    "https://github.com/aslaykii/auto.youtube-/settings/secrets/actions"
+)
 _pending_state = None
 _state_lock = threading.Lock()
 
@@ -49,7 +52,8 @@ def build_flow(state, environ=None):
     )
 
 
-def save_refresh_token(refresh_token, path=TOKEN_PATH):
+def save_refresh_token(refresh_token, path=None):
+    path = TOKEN_PATH if path is None else path
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = None
     try:
@@ -76,6 +80,41 @@ def save_refresh_token(refresh_token, path=TOKEN_PATH):
             temporary_path.unlink(missing_ok=True)
 
 
+def get_dashboard_status(environ=None, token_path=None):
+    environ = os.environ if environ is None else environ
+    token_path = TOKEN_PATH if token_path is None else token_path
+    oauth_configured = bool(
+        environ.get("GOOGLE_CLIENT_ID") and environ.get("GOOGLE_CLIENT_SECRET")
+    )
+
+    try:
+        token_data = json.loads(token_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        token_status = "not_connected"
+    except (OSError, json.JSONDecodeError):
+        token_status = "needs_attention"
+    else:
+        token_status = (
+            "saved"
+            if (
+                isinstance(token_data, dict)
+                and isinstance(token_data.get("refresh_token"), str)
+                and token_data.get("refresh_token")
+            )
+            else "needs_attention"
+        )
+
+    return {
+        "oauth_configured": oauth_configured,
+        "youtube_token_status": token_status,
+        "github_actions": {
+            "football_api_key": "manual_check",
+            "automation_enabled": "manual_check",
+            "settings_url": GITHUB_ACTIONS_SETTINGS_URL,
+        },
+    }
+
+
 def _page(title, message):
     return (
         "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">"
@@ -94,6 +133,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -107,13 +148,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._respond(200, dashboard)
             return
 
+        if route.path == "/api/status":
+            body = json.dumps(get_dashboard_status()).encode("utf-8")
+            self._respond(200, body, "application/json; charset=utf-8")
+            return
+
         if route.path == "/connect":
             state = secrets.token_urlsafe(32)
             try:
                 flow = build_flow(state)
             except ValueError:
                 self._respond(
-                    500,
+                    503,
                     _page(
                         "Setup required",
                         "Set the local Google OAuth environment variables, "
@@ -202,15 +248,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
 
 def main():
-    missing = [
-        name
-        for name in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET")
-        if not os.environ.get(name)
-    ]
-    if missing:
-        print("❌ Missing local OAuth settings: " + ", ".join(missing))
-        raise SystemExit(1)
-
     server = ThreadingHTTPServer((HOST, PORT), DashboardHandler)
     print(f"YouTube connection dashboard: http://localhost:{PORT}")
     print("Press Ctrl+C to stop the local server.")

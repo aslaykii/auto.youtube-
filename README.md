@@ -14,7 +14,7 @@ This project polls API-Sports and publishes one original, graphics-only scoreboa
    .\.venv\Scripts\Activate.ps1
    python -m pip install -r requirements.txt
    ```
-4. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in your local environment, then start the dashboard:
+4. The dashboard can start before OAuth is configured and will show a disabled connect button. To connect, set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in your local environment, then start the dashboard:
    ```powershell
    $env:GOOGLE_CLIENT_ID = "YOUR_GOOGLE_OAUTH_CLIENT_ID"
    $env:GOOGLE_CLIENT_SECRET = "YOUR_GOOGLE_OAUTH_CLIENT_SECRET"
