@@ -10,7 +10,7 @@ import unittest
 from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 from unittest.mock import Mock, patch
 
 from football_bot import oauth_server
@@ -306,7 +306,7 @@ class OAuthServerTests(unittest.TestCase):
             status_code, status_body, _ = request_local_dashboard("/api/status")
 
         self.assertEqual(dashboard_status, 200)
-        self.assertIn(b"Connect YouTube account", dashboard_body)
+        self.assertIn(b"Connect YouTube with Google", dashboard_body)
         self.assertNotIn(b"__LOGOUT_FORM__", dashboard_body)
         self.assertEqual(status_code, 200)
         self.assertFalse(json.loads(status_body)["oauth_configured"])
@@ -439,6 +439,15 @@ class OAuthServerTests(unittest.TestCase):
             self.assertEqual(connect_status, 303)
             self.assertIn("Secure", connect_headers["Set-Cookie"])
             self.assertIn("SameSite=Lax", connect_headers["Set-Cookie"])
+            self.assertEqual(
+                urlsplit(connect_headers["Location"]).hostname,
+                "accounts.google.test",
+            )
+            flow.authorization_url.assert_called_once_with(
+                access_type="offline",
+                include_granted_scopes="false",
+                prompt="consent",
+            )
             self.assertEqual(callback_status, 303)
             self.assertEqual(callback_headers["Location"], "/")
             self.assertEqual(callback_page, b"")

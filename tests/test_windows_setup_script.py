@@ -54,6 +54,20 @@ class WindowsSetupScriptTests(unittest.TestCase):
         self.assertIn('          "true",\n', dashboard)
         self.assertIn('          "false",\n', dashboard)
 
+    def test_dashboard_promotes_google_oauth_without_handling_gmail_passwords(self):
+        dashboard = (ROOT / "football_bot" / "dashboard.html").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('id="connect-button" class="button primary-action"', dashboard)
+        self.assertIn('window.location.assign("/connect")', dashboard)
+        self.assertIn("accounts.google.com", dashboard)
+        self.assertIn("never asks for or sees it", dashboard)
+        self.assertIn('type="checkbox"', dashboard)
+        self.assertIn("automation-oauth-check", dashboard)
+        self.assertIn("automation-secrets-check", dashboard)
+        self.assertIn("window.confirm(approvalMessage)", dashboard)
+        self.assertIn("Paste ${value} into YOUTUBE_AUTOMATION_ENABLED and click Save.", dashboard)
+
 
 if __name__ == "__main__":
     unittest.main()

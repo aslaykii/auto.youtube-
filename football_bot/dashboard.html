@@ -74,12 +74,14 @@
       }
       .step-title h3 { margin: 0; }
       .step-actions { align-items: center; display: flex; flex-wrap: wrap; gap: .65rem; margin-top: .8rem; }
+      .primary-action { font-size: 1rem; margin-top: 1rem; min-height: 3rem; padding: .9rem 1.2rem; }
       .copy-button { background: #25364b; border: 1px solid #465970; border-radius: .5rem; color: #e6edf6; cursor: pointer; font: inherit; padding: .5rem .7rem; }
       .credential-form { display: grid; gap: .85rem; margin-top: .9rem; }
       .credential-form label { color: #d7e0eb; display: grid; font-size: .9rem; font-weight: 700; gap: .4rem; }
       .credential-form input { background: #101827; border: 1px solid #465970; border-radius: .5rem; color: #f3f4f6; font: inherit; padding: .7rem; width: 100%; }
       .review-check { align-items: flex-start; color: #d7e0eb; display: flex; font-size: .9rem; gap: .6rem; line-height: 1.5; margin-top: .75rem; }
       .review-check input { accent-color: #34d399; flex: 0 0 auto; margin-top: .25rem; }
+      .automation-checks { display: grid; gap: .25rem; margin-top: .8rem; }
       .step-status { font-size: .88rem; min-height: 1.4rem; }
       .step-status[data-state="error"] { color: #fca5a5; }
       .step-status[data-state="ready"] { color: #a7f3d0; }
@@ -135,6 +137,16 @@
               Not set up
             </span>
           </div>
+          <p>
+            Continue with Google’s secure sign-in. Your Google password is entered
+            only on Google’s page—this app never asks for or sees it.
+          </p>
+          <button id="connect-button" class="button primary-action" type="button" disabled>
+            Connect YouTube with Google
+          </button>
+          <p id="connect-help" class="step-status" role="status" aria-live="polite">
+            First complete the Google OAuth setup below. No Gmail password belongs in this app.
+          </p>
           <ol class="wizard">
             <li class="wizard-step">
               <div class="step-title"><span class="step-number">1</span><h3>Enable YouTube Data API</h3></div>
@@ -174,7 +186,6 @@
                 </label>
                 <div class="step-actions">
                   <button id="save-credentials" class="button" type="submit">Save on this computer</button>
-                  <button id="connect-button" class="button secondary" type="button" disabled>Connect YouTube account</button>
                 </div>
               </form>
               <p id="oauth-status" class="step-status" role="status" aria-live="polite"></p>
@@ -217,17 +228,27 @@
           </div>
           <div class="setup-list">
             <div class="setup-row">
-              <h3>Review before enabling</h3>
-              <label class="review-check">
-                <input id="automation-review-confirmation" type="checkbox">
-                I saved and checked all four secrets, and I approve automatic public uploads for completed matches.
-              </label>
+              <h3>Enable automation — check each step</h3>
+              <div class="automation-checks">
+                <label class="review-check">
+                  <input id="automation-oauth-check" type="checkbox">
+                  I connected my YouTube channel with Google and saved its refresh token as <code>YOUTUBE_REFRESH_TOKEN</code>.
+                </label>
+                <label class="review-check">
+                  <input id="automation-secrets-check" type="checkbox">
+                  I added and checked all four GitHub Actions secrets listed above, including <code>FOOTBALL_API_KEY</code>.
+                </label>
+                <label class="review-check">
+                  <input id="automation-review-confirmation" type="checkbox">
+                  Final approval: I authorize scheduled automatic public uploads for completed matches.
+                </label>
+              </div>
               <div class="step-actions">
-                <button id="enable-automation" class="button" type="button" disabled>Prepare enablement</button>
-                <button id="pause-automation" class="button secondary" type="button">Prepare pause</button>
+                <button id="enable-automation" class="button" type="button" disabled>Enable automation in GitHub</button>
+                <button id="pause-automation" class="button secondary" type="button">Pause automation in GitHub</button>
               </div>
               <p id="automation-action-status" class="step-status" role="status" aria-live="polite">
-                Publishing is controlled by the GitHub Actions variable, not this page. No upload is started here.
+                Complete every check, then confirm again. GitHub still requires you to save the variable; this page cannot change it or start an upload.
               </p>
             </div>
           </div>
@@ -267,6 +288,8 @@
       const credentialForm = document.querySelector("#oauth-config-form");
       const credentialStatus = document.querySelector("#oauth-status");
       const automationReview = document.querySelector("#automation-review-confirmation");
+      const automationOauthCheck = document.querySelector("#automation-oauth-check");
+      const automationSecretsCheck = document.querySelector("#automation-secrets-check");
       const enableAutomation = document.querySelector("#enable-automation");
       const pauseAutomation = document.querySelector("#pause-automation");
       const automationActionStatus = document.querySelector("#automation-action-status");
@@ -306,11 +329,39 @@
         });
       });
 
-      automationReview.addEventListener("change", () => {
-        enableAutomation.disabled = !automationReview.checked;
+      function updateAutomationReadiness() {
+        enableAutomation.disabled = !(
+          automationOauthCheck.checked &&
+          automationSecretsCheck.checked &&
+          automationReview.checked
+        );
+      }
+
+      [
+        automationOauthCheck,
+        automationSecretsCheck,
+        automationReview
+      ].forEach((checkbox) => {
+        checkbox.addEventListener("change", updateAutomationReadiness);
       });
 
       function prepareAutomationChange(value, button, description) {
+        if (
+          value === "true" &&
+          !(
+            automationOauthCheck.checked &&
+            automationSecretsCheck.checked &&
+            automationReview.checked
+          )
+        ) {
+          automationActionStatus.textContent =
+            "Complete all three checks before preparing enablement.";
+          return;
+        }
+        const approvalMessage = value === "true"
+          ? "Final confirmation: you approve scheduled public video uploads. Continue to GitHub Actions to manually save YOUTUBE_AUTOMATION_ENABLED=true?"
+          : "Continue to GitHub Actions to manually save YOUTUBE_AUTOMATION_ENABLED=false and pause publishing?";
+        if (!window.confirm(approvalMessage)) return;
         copyText(value, button);
         window.open(
           "https://github.com/aslaykii/auto.youtube-/settings/variables/actions",
@@ -318,11 +369,10 @@
           "noopener,noreferrer"
         );
         automationActionStatus.textContent =
-          `GitHub settings opened. Set YOUTUBE_AUTOMATION_ENABLED to ${value} and save. ${description} This page does not change the setting or start an upload.`;
+          `GitHub Actions settings opened. Paste ${value} into YOUTUBE_AUTOMATION_ENABLED and click Save. ${description} This page does not change the setting or start an upload.`;
       }
 
       enableAutomation.addEventListener("click", () => {
-        if (!automationReview.checked) return;
         prepareAutomationChange(
           "true",
           enableAutomation,
@@ -400,6 +450,16 @@
             tokenStatus === "awaiting_transfer" || tokenStatus === "transferred"
               ? "ready" : "warning"
           );
+          document.querySelector("#connect-help").textContent =
+            tokenStatus === "awaiting_transfer"
+              ? "Google approved the connection. Reveal the refresh token once, then add it to GitHub Actions. You can reconnect later if needed."
+              : tokenStatus === "transferred"
+                ? "The refresh token was revealed once. Confirm it is saved as YOUTUBE_REFRESH_TOKEN in GitHub Actions."
+                : hosted
+                  ? "Click Connect YouTube to open Google's consent page. Enter credentials only on accounts.google.com—never in this app."
+                  : configured
+                    ? "Click Connect YouTube to open Google's consent page. Enter credentials only on accounts.google.com—never in this app."
+                    : "Complete Google OAuth setup below, then connect. This app never asks for your Gmail password.";
           credentialStatus.textContent = hosted
             ? configured
               ? "Google client details are configured for this hosted service."
@@ -429,7 +489,7 @@
       }
 
       connectButton.addEventListener("click", () => {
-        window.location.assign("/connect");
+        if (!connectButton.disabled) window.location.assign("/connect");
       });
       refreshButton.addEventListener("click", refreshStatus);
       refreshStatus();
