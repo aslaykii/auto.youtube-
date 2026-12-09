@@ -22,9 +22,16 @@ _INHERITED_SETTINGS_TO_CLEAR = (
 
 
 def main():
+    local_port = os.environ.get("FOOTBALL_DASHBOARD_PORT", "").strip()
     for name in _INHERITED_SETTINGS_TO_CLEAR:
         os.environ.pop(name, None)
-    oauth_server.main(open_browser=True)
+    if local_port:
+        os.environ["PORT"] = local_port
+    try:
+        oauth_server.main(open_browser=True)
+    finally:
+        os.environ.pop("PORT", None)
+        os.environ.pop("FOOTBALL_DASHBOARD_PORT", None)
 
 
 if __name__ == "__main__":

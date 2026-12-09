@@ -66,6 +66,8 @@
       code { background: #101827; border-radius: .35rem; color: #a7f3d0; padding: .12rem .35rem; }
       .wizard { display: grid; gap: 1.2rem; margin: 1.2rem 0 0; padding: 0; }
       .wizard-step { border-top: 1px solid #2d4058; list-style: none; padding-top: 1rem; }
+      .wizard-details { margin-top: 1rem; }
+      .wizard-details summary { color: #d7e0eb; cursor: pointer; font-weight: 750; padding: .8rem 0; }
       .step-title { align-items: center; display: flex; gap: .7rem; }
       .step-number {
         align-items: center; background: #25364b; border-radius: 50%;
@@ -147,7 +149,9 @@
           <p id="connect-help" class="step-status" role="status" aria-live="polite">
             First complete the Google OAuth setup below. No Gmail password belongs in this app.
           </p>
-          <ol class="wizard">
+          <details class="wizard-details">
+            <summary>First-time Google setup (about 5 minutes)</summary>
+            <ol class="wizard">
             <li class="wizard-step">
               <div class="step-title"><span class="step-number">1</span><h3>Enable YouTube Data API</h3></div>
               <p>Open Google Cloud, choose your project, then click <strong>Enable</strong> on the YouTube Data API v3 page.</p>
@@ -190,7 +194,8 @@
               </form>
               <p id="oauth-status" class="step-status" role="status" aria-live="polite"></p>
             </li>
-          </ol>
+            </ol>
+          </details>
           <div id="transfer-action">__TRANSFER_FORM__</div>
           <p id="token-help" class="footnote">Your refresh token will not be saved to a file. You will choose when to reveal it once for GitHub Actions.</p>
           <div class="actions">
@@ -210,17 +215,23 @@
           <div class="setup-list">
             <div class="setup-row">
               <div class="setup-label">
-                <h3>API-Sports key</h3>
+                <h3>1. Add these four private values</h3>
                 <span id="api-key-status" class="badge" data-state="warning">Not verified</span>
               </div>
-              <p>Add <code>FOOTBALL_API_KEY</code> as a repository Actions secret. Use an API-Sports key, not a RapidAPI key.</p>
+              <p>Click <strong>Copy name</strong> beside each item. In GitHub, open <strong>Settings → Secrets and variables → Actions → New repository secret</strong>. Paste the name and its value from the named provider. Never put a value into this page or a chat.</p>
+              <ul class="secret-list">
+                <li><code>FOOTBALL_API_KEY</code> <span>API-Sports key (not RapidAPI)</span> <button class="copy-button" type="button" data-copy="FOOTBALL_API_KEY">Copy name</button></li>
+                <li><code>YOUTUBE_CLIENT_ID</code> <span>Google Cloud OAuth Client ID</span> <button class="copy-button" type="button" data-copy="YOUTUBE_CLIENT_ID">Copy name</button></li>
+                <li><code>YOUTUBE_CLIENT_SECRET</code> <span>Google Cloud OAuth Client Secret</span> <button class="copy-button" type="button" data-copy="YOUTUBE_CLIENT_SECRET">Copy name</button></li>
+                <li><code>YOUTUBE_REFRESH_TOKEN</code> <span>Reveal once here after connecting Google</span> <button class="copy-button" type="button" data-copy="YOUTUBE_REFRESH_TOKEN">Copy name</button></li>
+              </ul>
             </div>
             <div class="setup-row">
               <div class="setup-label">
-                <h3>Automation gate</h3>
+                <h3>2. Keep uploads off until you are ready</h3>
                 <span id="automation-status" class="badge" data-state="warning">Not verified</span>
               </div>
-              <p>Leave publishing off until all four secrets are saved and you approve automatic public uploads. This page cannot change GitHub settings on your behalf.</p>
+              <p>The scheduled workflow runs its tests but skips publishing until you deliberately enable it below. GitHub keeps your secrets private; this app cannot check whether a name or value was saved correctly.</p>
             </div>
           </div>
           <div class="notice">
@@ -228,15 +239,15 @@
           </div>
           <div class="setup-list">
             <div class="setup-row">
-              <h3>Enable automation — check each step</h3>
+              <h3>3. Enable publishing only when setup is complete</h3>
               <div class="automation-checks">
                 <label class="review-check">
                   <input id="automation-oauth-check" type="checkbox">
-                  I connected my YouTube channel with Google and saved its refresh token as <code>YOUTUBE_REFRESH_TOKEN</code>.
+                  I connected YouTube using Google's sign-in and saved the refresh token as <code>YOUTUBE_REFRESH_TOKEN</code>.
                 </label>
                 <label class="review-check">
                   <input id="automation-secrets-check" type="checkbox">
-                  I added and checked all four GitHub Actions secrets listed above, including <code>FOOTBALL_API_KEY</code>.
+                  I added and checked all four secret names above in GitHub.
                 </label>
                 <label class="review-check">
                   <input id="automation-review-confirmation" type="checkbox">
@@ -244,12 +255,13 @@
                 </label>
               </div>
               <div class="step-actions">
-                <button id="enable-automation" class="button" type="button" disabled>Enable automation in GitHub</button>
-                <button id="pause-automation" class="button secondary" type="button">Pause automation in GitHub</button>
+                <button id="enable-automation" class="button" type="button" disabled>Copy “true” and open GitHub</button>
+                <button id="pause-automation" class="button secondary" type="button">Copy “false” and open GitHub</button>
               </div>
               <p id="automation-action-status" class="step-status" role="status" aria-live="polite">
-                Complete every check, then confirm again. GitHub still requires you to save the variable; this page cannot change it or start an upload.
+                Complete every check, confirm, then paste the value into the GitHub Actions variable named below and save. This app cannot change GitHub or start an upload.
               </p>
+              <p>Variable name: <code>YOUTUBE_AUTOMATION_ENABLED</code> <button class="copy-button" type="button" data-copy="YOUTUBE_AUTOMATION_ENABLED">Copy name</button></p>
             </div>
           </div>
           <div class="actions">

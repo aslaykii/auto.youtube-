@@ -10,6 +10,8 @@ This project polls API-Sports and publishes one original, graphics-only scoreboa
 
 Download `FootballBotDashboard.exe` from the [latest GitHub Release](https://github.com/aslaykii/auto.youtube-/releases/latest), then double-click it. A console window runs the local server and opens the setup page in your browser. Keep the console window open while connecting your channel; close it to stop the server. The app binds only to this computer and contains no API keys, Google credentials, refresh tokens, or GitHub credentials. It does not configure GitHub or upload videos. The executable is not code-signed, so Windows may show an unknown-publisher warning.
 
+If it says the dashboard port is already in use, close the other Football Bot dashboard window and start this one again.
+
 To build the same executable from source on Windows with Python 3.11, run `.\build-windows-exe.ps1`. The script uses an isolated `.build-venv` and writes the executable to `dist\FootballBotDashboard.exe`; close any running copy first.
 
 ### Start from source
@@ -67,7 +69,7 @@ The dashboard's **Enable automation in GitHub** action requires separate confirm
 
 One-click activation is intentionally not available: changing repository variables through an app would require GitHub authorization with repository write access. This dashboard does not request or store GitHub credentials or tokens; the final variable save is performed directly by you in GitHub.
 
-The workflow runs every 15 minutes and can also be started manually from the Actions tab. Fixture polling may therefore lag a final status by up to about 15 minutes, plus queue time. It makes up to 96 API-Sports date queries per day. Check your API-Sports plan for its request allowance.
+The workflow runs every 15 minutes and can also be started manually from the Actions tab. Unit tests run each time; the publishing job is skipped (not failed) unless `YOUTUBE_AUTOMATION_ENABLED` is exactly `true`. Fixture polling may therefore lag a final status by up to about 15 minutes, plus queue time. When enabled, it makes up to 96 API-Sports date queries per day. Check your API-Sports plan for its request allowance.
 
 Runs are serialized. After each successful public upload, the fixture ID is saved to `state/uploaded-fixtures.json`; a final workflow step commits that state to `main`, including when a later fixture fails. This prevents normal subsequent runs from uploading the same fixture again. If YouTube accepts an upload but does not confirm public visibility, the fixture and video ID are instead recorded for manual review and automatic retries stop, avoiding repeated private uploads. Resolve the visibility issue in Google/YouTube, review the video in YouTube Studio, then remove its entry from `manual_review_fixture_ids` to retry. If an upload succeeds but state persistence fails, manually check the channel before retrying.
 

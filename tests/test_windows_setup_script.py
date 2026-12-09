@@ -68,6 +68,29 @@ class WindowsSetupScriptTests(unittest.TestCase):
         self.assertIn("window.confirm(approvalMessage)", dashboard)
         self.assertIn("Paste ${value} into YOUTUBE_AUTOMATION_ENABLED and click Save.", dashboard)
 
+    def test_dashboard_lists_copyable_secret_names_and_collapsible_google_setup(self):
+        dashboard = (ROOT / "football_bot" / "dashboard.html").read_text(
+            encoding="utf-8"
+        )
+        for secret_name in (
+            "FOOTBALL_API_KEY",
+            "YOUTUBE_CLIENT_ID",
+            "YOUTUBE_CLIENT_SECRET",
+            "YOUTUBE_REFRESH_TOKEN",
+        ):
+            self.assertIn(f'data-copy="{secret_name}"', dashboard)
+        self.assertIn("<details class=\"wizard-details\">", dashboard)
+        self.assertIn("First-time Google setup (about 5 minutes)", dashboard)
+        self.assertIn('data-copy="YOUTUBE_AUTOMATION_ENABLED"', dashboard)
+
+    def test_publisher_job_is_skipped_when_automation_variable_is_not_true(self):
+        workflow = (ROOT / ".github" / "workflows" / "run-bot.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("  tests:\n", workflow)
+        self.assertIn("  publish:\n    needs: tests\n", workflow)
+        self.assertIn("if: vars.YOUTUBE_AUTOMATION_ENABLED == 'true'", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

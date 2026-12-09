@@ -940,7 +940,13 @@ def main(open_browser=False):
     address = get_server_address()
     public_base_url = get_public_base_url()
     get_oauth_redirect_uri()
-    server = ThreadingHTTPServer(address, DashboardHandler)
+    try:
+        server = ThreadingHTTPServer(address, DashboardHandler)
+    except OSError:
+        raise RuntimeError(
+            f"Could not start the dashboard at {public_base_url}; the port may "
+            "already be in use. Close the other dashboard window and try again."
+        ) from None
     print(f"YouTube connection dashboard listening at {public_base_url}")
     if open_browser:
         browser_timer = threading.Timer(

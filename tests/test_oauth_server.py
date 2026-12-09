@@ -248,6 +248,20 @@ class OAuthServerTests(unittest.TestCase):
         server.serve_forever.assert_called_once_with()
         server.server_close.assert_called_once_with()
 
+    def test_local_server_reports_port_conflict_clearly(self):
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch(
+                "football_bot.oauth_server.ThreadingHTTPServer",
+                side_effect=OSError("address in use"),
+            ),
+            self.assertRaisesRegex(
+                RuntimeError,
+                "Could not start the dashboard.*port may already be in use",
+            ),
+        ):
+            oauth_server.main()
+
     def test_expired_transfer_is_removed_from_process_memory(self):
         transfer = oauth_server.PendingTransfer(
             refresh_token="test-refresh-token",
