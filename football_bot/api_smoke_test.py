@@ -3,6 +3,8 @@ from datetime import date
 
 import requests
 
+from football_bot.api_errors import request_error_message, response_error_message
+
 API_URL = "https://v3.football.api-sports.io/fixtures"
 
 
@@ -21,17 +23,16 @@ def fetch_today_fixtures(api_key, today=None):
         )
         response.raise_for_status()
         payload = response.json()
-    except requests.exceptions.RequestException:
-        raise ApiCheckError(
-            "Could not reach API-Sports. Check the API key and network, then try again."
-        ) from None
     except ValueError:
-        raise ApiCheckError("API-Sports returned an unreadable response.") from None
+        raise ApiCheckError(
+            "API-Sports returned an unreadable response. Check the service and try again."
+        ) from None
+    except requests.exceptions.RequestException as error:
+        raise ApiCheckError(request_error_message(error)) from None
 
     if not isinstance(payload, dict) or payload.get("errors"):
-        raise ApiCheckError(
-            "API-Sports rejected the request. Check the key and API-Sports account."
-        )
+        errors = payload.get("errors") if isinstance(payload, dict) else None
+        raise ApiCheckError(response_error_message(errors))
 
     fixtures = payload.get("response")
     if not isinstance(fixtures, list):

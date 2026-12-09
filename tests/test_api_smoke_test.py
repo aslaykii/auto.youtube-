@@ -40,6 +40,81 @@ class ApiSmokeTestTests(unittest.TestCase):
             api_smoke_test.fetch_today_fixtures(api_key, today="2026-12-09")
 
         self.assertNotIn(api_key, str(raised.exception))
+        self.assertIn("Could not connect to API-Sports", str(raised.exception))
+
+    @patch("football_bot.api_smoke_test.requests.get")
+    def test_http_status_errors_are_classified_without_response_details(self, get):
+        response = Mock()
+        get.return_value = response
+        expected = {
+            401: "HTTP 401 (unauthorized/forbidden)",
+            403: "HTTP 403 (unauthorized/forbidden)",
+            429: "HTTP 429 (rate limit/quota reached)",
+            503: "HTTP 503",
+        }
+
+        for status_code, message in expected.items():
+            with self.subTest(status_code=status_code):
+                response.raise_for_status.side_effect = (
+                    api_smoke_test.requests.exceptions.HTTPError(
+                        f"private-test-api-key raw response",
+                        response=Mock(status_code=status_code),
+                    )
+                )
+                with self.assertRaises(api_smoke_test.ApiCheckError) as raised:
+                    api_smoke_test.fetch_today_fixtures(
+                        "private-test-api-key",
+                        today="2026-12-09",
+                    )
+                self.assertIn(message, str(raised.exception))
+                self.assertNotIn("private-test-api-key", str(raised.exception))
+                self.assertNotIn("raw response", str(raised.exception))
+
+    @patch("football_bot.api_smoke_test.requests.get")
+    def test_timeout_and_malformed_json_have_safe_distinct_messages(self, get):
+        get.side_effect = api_smoke_test.requests.exceptions.Timeout(
+            "private-test-api-key"
+        )
+        with self.assertRaises(api_smoke_test.ApiCheckError) as timeout:
+            api_smoke_test.fetch_today_fixtures(
+                "private-test-api-key",
+                today="2026-12-09",
+            )
+        self.assertIn("timed out", str(timeout.exception))
+        self.assertNotIn("private-test-api-key", str(timeout.exception))
+
+        response = Mock()
+        response.json.side_effect = ValueError("private-test-api-key response")
+        get.side_effect = None
+        get.return_value = response
+        with self.assertRaises(api_smoke_test.ApiCheckError) as malformed:
+            api_smoke_test.fetch_today_fixtures(
+                "private-test-api-key",
+                today="2026-12-09",
+            )
+        self.assertIn("unreadable response", str(malformed.exception))
+        self.assertNotIn("private-test-api-key", str(malformed.exception))
+
+    @patch("football_bot.api_smoke_test.requests.get")
+    def test_api_reported_error_categories_do_not_show_raw_values(self, get):
+        cases = (
+            ({"token": "private-key detail"}, "rejected the configured key"),
+            ({"plan": "private account detail"}, "denied account or endpoint access"),
+            ({"requests": "private quota detail"}, "request limit or quota"),
+            ({"other": "private response detail"}, "reported a request error"),
+        )
+        for errors, message in cases:
+            with self.subTest(error_key=next(iter(errors))):
+                response = Mock()
+                response.json.return_value = {"errors": errors, "response": []}
+                get.return_value = response
+                with self.assertRaises(api_smoke_test.ApiCheckError) as raised:
+                    api_smoke_test.fetch_today_fixtures(
+                        "private-test-api-key",
+                        today="2026-12-09",
+                    )
+                self.assertIn(message, str(raised.exception))
+                self.assertNotIn("private", str(raised.exception))
 
     @patch("football_bot.api_smoke_test.fetch_today_fixtures")
     def test_main_prints_at_most_five_fixtures_without_credentials(self, fetch):

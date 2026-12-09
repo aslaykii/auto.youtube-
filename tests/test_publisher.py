@@ -54,6 +54,43 @@ class PublisherTests(unittest.TestCase):
 
         self.assertNotIn(test_key, str(error.exception))
 
+    @patch("football_bot.publisher.requests.get")
+    def test_api_http_error_classification_does_not_echo_response(self, get):
+        response = Mock()
+        response.raise_for_status.side_effect = publisher.requests.exceptions.HTTPError(
+            "private-test-api-key raw response",
+            response=Mock(status_code=401),
+        )
+        get.return_value = response
+
+        with self.assertRaises(publisher.PublisherError) as raised:
+            publisher.fetch_today_fixtures(
+                "private-test-api-key",
+                today="2026-12-09",
+            )
+
+        self.assertIn("HTTP 401 (unauthorized/forbidden)", str(raised.exception))
+        self.assertNotIn("private-test-api-key", str(raised.exception))
+        self.assertNotIn("raw response", str(raised.exception))
+
+    @patch("football_bot.publisher.requests.get")
+    def test_api_reported_quota_error_is_specific_and_safe(self, get):
+        response = Mock()
+        response.json.return_value = {
+            "errors": {"requests": "private quota response"},
+            "response": [],
+        }
+        get.return_value = response
+
+        with self.assertRaises(publisher.PublisherError) as raised:
+            publisher.fetch_today_fixtures(
+                "private-test-api-key",
+                today="2026-12-09",
+            )
+
+        self.assertIn("request limit or quota", str(raised.exception))
+        self.assertNotIn("private", str(raised.exception))
+
     def test_run_once_uploads_only_final_fixtures_and_persists_after_success(self):
         with tempfile.TemporaryDirectory() as temporary:
             state_path = Path(temporary) / "state.json"

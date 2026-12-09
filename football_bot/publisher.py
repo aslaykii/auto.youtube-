@@ -15,6 +15,8 @@ from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
 from PIL import Image, ImageDraw, ImageFont
 
+from football_bot.api_errors import request_error_message, response_error_message
+
 
 API_URL = "https://v3.football.api-sports.io/fixtures"
 YOUTUBE_UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload"
@@ -70,17 +72,16 @@ def fetch_today_fixtures(api_key, today=None):
         )
         response.raise_for_status()
         payload = response.json()
-    except requests.exceptions.RequestException:
-        raise PublisherError(
-            "Failed to fetch fixtures from API-Sports; check the key and network."
-        ) from None
     except ValueError:
-        raise PublisherError("API-Sports returned invalid JSON.") from None
+        raise PublisherError(
+            "API-Sports returned an unreadable response. Check the service and try again."
+        ) from None
+    except requests.exceptions.RequestException as error:
+        raise PublisherError(request_error_message(error)) from None
 
     if not isinstance(payload, dict) or payload.get("errors"):
-        raise PublisherError(
-            "API-Sports returned an error; check the API key and request."
-        )
+        errors = payload.get("errors") if isinstance(payload, dict) else None
+        raise PublisherError(response_error_message(errors))
 
     fixtures = payload.get("response")
     if not isinstance(fixtures, list):
