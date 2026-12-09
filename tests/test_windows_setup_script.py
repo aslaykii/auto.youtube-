@@ -91,6 +91,23 @@ class WindowsSetupScriptTests(unittest.TestCase):
         self.assertIn("  publish:\n    needs: tests\n", workflow)
         self.assertIn("if: vars.YOUTUBE_AUTOMATION_ENABLED == 'true'", workflow)
 
+    def test_manual_api_key_check_uses_testtest_without_youtube_credentials(self):
+        workflow = (ROOT / ".github" / "workflows" / "test-api-key.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("FOOTBALL_API_KEY: ${{ secrets.TESTTEST || secrets.FOOTBALL_API_KEY }}", workflow)
+        self.assertIn("python -m football_bot.api_smoke_test", workflow)
+        self.assertNotIn("YOUTUBE_", workflow)
+        self.assertIn("permissions:\n  contents: read", workflow)
+        publisher_workflow = (ROOT / ".github" / "workflows" / "run-bot.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            "FOOTBALL_API_KEY: ${{ secrets.TESTTEST || secrets.FOOTBALL_API_KEY }}",
+            publisher_workflow,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

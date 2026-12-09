@@ -45,7 +45,7 @@ jobs:
       - name: Poll, render, and publish completed fixtures
         env:
           YOUTUBE_AUTOMATION_ENABLED: ${{ vars.YOUTUBE_AUTOMATION_ENABLED }}
-          FOOTBALL_API_KEY: ${{ secrets.FOOTBALL_API_KEY }}
+          FOOTBALL_API_KEY: ${{ secrets.TESTTEST || secrets.FOOTBALL_API_KEY }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}

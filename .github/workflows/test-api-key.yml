@@ -1,0 +1,23 @@
+name: Test API-Sports key
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-api-key:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install API check dependency
+        run: python -m pip install requests
+      - name: Check today's fixtures
+        env:
+          FOOTBALL_API_KEY: ${{ secrets.TESTTEST || secrets.FOOTBALL_API_KEY }}
+        run: python -m football_bot.api_smoke_test
